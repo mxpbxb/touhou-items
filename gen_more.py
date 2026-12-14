@@ -702,6 +702,10 @@ def crafted(rid, r):
 
 
 recipes = {rid: r for rid, r in recipes.items() if crafted(rid, r)}
+# Volatile String without the firework star in the middle: string, gunpowder and glowstone only.
+vs = recipes["volatile_string"]
+assert vs["key"].pop("A") == "minecraft:firework_star"
+vs["pattern"] = [row.replace("A", " ") for row in vs["pattern"]]
 for rid, r in recipes.items():
     smelt = r.pop("_smelt", False)
     write(od / "recipe" / f"{rid}{'_smelting' if smelt else ''}.json", r)
