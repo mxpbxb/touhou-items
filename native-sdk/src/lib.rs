@@ -23,6 +23,7 @@ mod sdk;
 mod shot;
 mod torch;
 mod vec;
+mod vexp;
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -1019,14 +1020,21 @@ impl ItemPart for TouhouItem {
             return Some(InteractionResult::Consume);
         };
         if !creative {
-            if player.xp_level < need_level {
+            // Kappa Tech's Virtual Experience goes first, and experience pays what it lacks.
+            let virtual_levels = vexp::levels(host, player.uuid).min(need_level);
+            if player.xp_level < need_level - virtual_levels {
                 host.action_bar(
                     player.uuid,
                     Text::literal(format!("{name} needs {need_level} levels")),
                 );
                 return Some(InteractionResult::Consume);
             }
-            let level = player.xp_level - need_level;
+            let paid = if virtual_levels > 0 && vexp::take(host, player.uuid, virtual_levels) {
+                virtual_levels
+            } else {
+                0
+            };
+            let level = (player.xp_level - (need_level - paid)).max(0);
             let progress = player.xp_progress;
             if let Some(p) = host.player(player.uuid) {
                 p.set_experience_levels(host, level);
