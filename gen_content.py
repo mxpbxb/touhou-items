@@ -14,7 +14,7 @@ from pathlib import Path
 
 jar, out = Path(sys.argv[1]), Path(sys.argv[2])
 grimoire = Path(sys.argv[3]) / "assets" / "grimoireofalice" / "textures" / "items" if len(sys.argv) > 3 else None
-NS, VERSION = "thkaguyamod", "0.7.2"
+NS, VERSION = "thkaguyamod", "0.9.0"
 src = jar / "assets" / NS / "textures"
 if out.exists():
     shutil.rmtree(out)
@@ -368,5 +368,6 @@ authors = ["kuro-anco (Touhou Items Mod)", "SPELLCARD PLUS authors", "Katrix (Jo
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
+namespaces = ["curios"]
 ''', encoding="utf-8")
 print("built", out)

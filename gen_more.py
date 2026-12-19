@@ -107,7 +107,8 @@ MORE = [
     ("cursed_decoy_doll", "k:cursedDecoyDoll", "Cursed Decoy Doll", PAPER, STACK(16)),
     ("soul_torch", "k:soulTorch", "Soul Torch", PAPER, STACK(16)),
     ("gap", "k:sukima", "Gap", PAPER, {}),
-    ("gap_folding_umbrella", "k:GapFoldingUmbrella_base", "Gap Folding Umbrella", PAPER, {}, "k:GapFoldingUmbrella_ribbon"),
+    # Out for now: its art is Yukari Gaps' Yukari Umbrella.
+    # ("gap_folding_umbrella", "k:GapFoldingUmbrella_base", "Gap Folding Umbrella", PAPER, {}, "k:GapFoldingUmbrella_ribbon"),
     ("kappa_cap", "k:kappaCap", "Kappa Cap", HELMET, armor("head", 1, 200)),
     ("suwako_hat", "k:Kerobou", "Suwako's Hat", HELMET, armor("head", 2, 200)),
     ("third_eye", "k:thirdEye_0", "3rd Eye", PAPER, {}),
@@ -706,6 +707,17 @@ recipes = {rid: r for rid, r in recipes.items() if crafted(rid, r)}
 vs = recipes["volatile_string"]
 assert vs["key"].pop("A") == "minecraft:firework_star"
 vs["pattern"] = [row.replace("A", " ") for row in vs["pattern"]]
+# The 3rd Eye: an ender pearl in redstone. Curios' belt slot takes it (native-sdk/src/eye.rs).
+recipes["third_eye"] = {
+    "type": "minecraft:crafting_shaped", "category": "misc", "pattern": ["XXX", "XYX", "XXX"],
+    "key": {"X": "minecraft:redstone", "Y": "minecraft:ender_pearl"}, "result": {"id": "thkaguyamod:third_eye"}}
+write(od.parent / "curios/tags/item/belt.json", {"values": ["thkaguyamod:third_eye"]})
+eye = od / "horizon/item/third_eye.json"
+worn = json.loads(eye.read_text())
+worn["components"]["minecraft:lore"] = [
+    {"text": t, "color": "gray", "italic": False}
+    for t in ("Worn on the belt, it hides you:", "off the locator bar, and your deaths out of chat")]
+write(eye, worn)
 for rid, r in recipes.items():
     smelt = r.pop("_smelt", False)
     write(od / "recipe" / f"{rid}{'_smelting' if smelt else ''}.json", r)
