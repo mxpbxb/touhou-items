@@ -731,6 +731,19 @@ worn["components"]["minecraft:lore"] = [
     {"text": t, "color": "gray", "italic": False}
     for t in ("Worn on the belt, it hides you:", "off the locator bar, and your deaths out of chat")]
 write(eye, worn)
+# Grimoire of Alice drew the Mochi Hammer large in hand (its LargeItemRenderer: 1.75 times in first
+# person, twice in third), so its model scales up there, the handle kept in the hand.
+LARGE = {
+    "thirdperson_righthand": {"rotation": [0, -90, 55], "translation": [0, 12.25, -1], "scale": [1.7, 1.7, 1.7]},
+    "thirdperson_lefthand": {"rotation": [0, 90, -55], "translation": [0, 12.25, -1], "scale": [1.7, 1.7, 1.7]},
+    "firstperson_righthand": {"rotation": [0, -90, 25], "translation": [1.13, 7.94, 2.86], "scale": [1.19, 1.19, 1.19]},
+    "firstperson_lefthand": {"rotation": [0, 90, -25], "translation": [1.13, 7.94, 2.86], "scale": [1.19, 1.19, 1.19]},
+}
+for big in ("mochi_hammer",):
+    model = oa / "models" / "item" / f"{big}.json"
+    m = json.loads(model.read_text())
+    m["display"] = LARGE
+    write(model, m)
 for rid, r in recipes.items():
     smelt = r.pop("_smelt", False)
     write(od / "recipe" / f"{rid}{'_smelting' if smelt else ''}.json", r)
