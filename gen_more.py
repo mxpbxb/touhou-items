@@ -179,6 +179,11 @@ MORE += [
     ("soldified_paper", "g:SoldifiedPaper", "Soldified Paper", PAPER, STACK(16)),
     ("tamahagane", "g:GloriousNipponSteel", "Tamahagane", PAPER, STACK(64)),
     ("shimenawa_rope", "g:ShimenawaRope", "Shimenawa Rope", PAPER, STACK(64)),
+    # Without the Enchanted Rope: used on Arcadian Dream's Onbashira Pillar it makes the Onbashira
+    # (native-sdk/src/rope.rs).
+    ("plain_shimenawa_rope", "g:ShimenawaRope", "Plain Shimenawa Rope", PAPER, dict(STACK(64), **{"minecraft:lore": [
+        {"text": t, "color": "gray", "italic": False}
+        for t in ("Use it on an Onbashira Pillar (Arcadian Dream)", "to tie it into the Onbashira")]})),
     ("youkai_book", "g:YoukaiBook", "Youkai Book", PAPER, {}),
     ("mask", "g:Mask", "Mask", PAPER, STACK(16)),
     ("hihiirokane", "g:Hihiirokane", "Hihi'irokane", PAPER, STACK(64)),
@@ -707,6 +712,12 @@ recipes = {rid: r for rid, r in recipes.items() if crafted(rid, r)}
 vs = recipes["volatile_string"]
 assert vs["key"].pop("A") == "minecraft:firework_star"
 vs["pattern"] = [row.replace("A", " ") for row in vs["pattern"]]
+# The Plain Shimenawa Rope: the Shimenawa Rope's recipe without its row of Enchanted Rope.
+plain = json.loads(json.dumps(recipes["shimenawa_rope"]))
+assert plain["pattern"][0] == "HHH" and plain["key"].pop("H") == "thkaguyamod:rope_block"
+plain["pattern"] = plain["pattern"][1:]
+plain["result"] = {"id": "thkaguyamod:plain_shimenawa_rope"}
+recipes["plain_shimenawa_rope"] = plain
 # The 3rd Eye: an ender pearl in redstone. Curios' belt slot takes it (native-sdk/src/eye.rs).
 recipes["third_eye"] = {
     "type": "minecraft:crafting_shaped", "category": "misc", "pattern": ["XXX", "XYX", "XXX"],
