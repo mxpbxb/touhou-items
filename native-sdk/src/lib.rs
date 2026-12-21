@@ -1092,6 +1092,10 @@ impl ItemPart for TouhouItem {
     }
 
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
+        if event.stack.item().id(host) == eye::OLD_EYE {
+            eye::turn_eye(host, event.slot);
+            return;
+        }
         items::carried(host, event.slot, event.selected);
     }
 
