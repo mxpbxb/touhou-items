@@ -729,7 +729,7 @@ eye = od / "horizon/item/closed_third_eye.json"
 worn = json.loads(eye.read_text())
 worn["components"]["minecraft:lore"] = [
     {"text": t, "color": "gray", "italic": False}
-    for t in ("Worn on the belt, it hides you:", "off the locator bar, and your deaths out of chat")]
+    for t in ("Worn on the belt, it hides you:", "off the locator bar, your name tag off, and your deaths out of chat")]
 write(eye, worn)
 # Grimoire of Alice drew the Mochi Hammer large in hand (its LargeItemRenderer: 1.75 times in first
 # person, twice in third), so its model scales up there, the handle kept in the hand.

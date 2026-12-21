@@ -1,8 +1,10 @@
 //! Koishi's Closed 3rd Eye, worn on the belt (Curios' slot): nobody's locator bar shows its wearer,
-//! and their deaths aren't told in chat. Until 0.10.0 it was the 3rd Eye's; one of those still worn
+//! their name tag isn't drawn over their head, and their deaths aren't told in chat. Until 0.10.0 it was the 3rd Eye's; one of those still worn
 //! hides its wearer too, and one carried turns into a Closed 3rd Eye (`turn_eye`).
 //!
-//! The game has no hook for either, so the mixins in `mixins/` ask here who wears one.
+//! The game has no hook for the locator bar or the death message, so the mixins in `mixins/` ask
+//! here who wears one. The name tag is the client's: the server tells each player which entities
+//! wear one (`WEARERS_PAYLOAD`), and `render_name_tag` leaves their tags out.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +13,8 @@ use std::sync::{LazyLock, Mutex};
 use mod_api::{AttachmentType, Holder, HostTransaction, ITEM_STACKS, ItemResource, ServerHost, StackList};
 
 const EYE: &str = "thkaguyamod:closed_third_eye";
+/// To every client: the entity ids of the players who wear one, one a line.
+pub const WEARERS_PAYLOAD: &str = "thkaguyamod_native:eye_wearers";
 /// The 3rd Eye, which hid its wearer before the Closed 3rd Eye did.
 pub(crate) const OLD_EYE: &str = "thkaguyamod:third_eye";
 
@@ -47,19 +51,59 @@ static HELD: Mutex<Option<Held>> = Mutex::new(None);
 /// that holds one counts, should Curios ever have more of them.
 pub(crate) fn tick(host: &mut dyn ServerHost) {
     let mut now = HashSet::new();
-    for player in host.players().server_players() {
+    let mut ids = Vec::new();
+    let players = host.players().server_players();
+    for player in &players {
         let Ok(Some(worn)) = ACCESSORIES.get_existing(host, Holder::Player(player.uuid())) else {
             continue;
         };
         if worn.iter().flatten().any(|(item, _)| matches!(item.item().id(host).as_str(), EYE | OLD_EYE)) {
             now.insert(player.uuid());
+            ids.push(player.entity().id());
         }
     }
     *WEARERS.lock().unwrap() = now;
+    ids.sort_unstable();
+    let bytes = encode_ids(&ids);
+    let mut sent = SENT.lock().unwrap();
+    sent.retain(|uuid, _| players.iter().any(|p| p.uuid() == *uuid));
+    for player in players {
+        // Told only when it changes; a player never told of any hears nothing until there is one.
+        if sent.get(&player.uuid()).map_or(!ids.is_empty(), |told| *told != bytes) {
+            let _ = player.send_payload(host, &mod_api::PayloadId(WEARERS_PAYLOAD.into()), mod_api::PayloadBytes(bytes.clone()));
+            sent.insert(player.uuid(), bytes.clone());
+        }
+    }
+}
+
+/// What each player was last told of who wears one.
+static SENT: LazyLock<Mutex<std::collections::HashMap<u128, Vec<u8>>>> = LazyLock::new(Mutex::default);
+
+fn encode_ids(ids: &[u32]) -> Vec<u8> {
+    ids.iter().map(|id| format!("{id}\n")).collect::<String>().into_bytes()
+}
+
+fn decode_ids(bytes: &[u8]) -> Option<HashSet<u32>> {
+    std::str::from_utf8(bytes).ok()?.lines().take(4096).map(|l| l.parse().ok()).collect()
+}
+
+/// On the client: the entities whose name tags aren't drawn.
+static UNTAGGED: LazyLock<Mutex<HashSet<u32>>> = LazyLock::new(Mutex::default);
+
+pub fn receive_wearers(bytes: &[u8]) {
+    if let Some(ids) = decode_ids(bytes) {
+        *UNTAGGED.lock().unwrap() = ids;
+    }
+}
+
+/// Whether the client leaves out entity `id`'s name tag.
+pub fn untagged(id: u32) -> bool {
+    UNTAGGED.lock().unwrap().contains(&id)
 }
 
 pub(crate) fn forget() {
     WEARERS.lock().unwrap().clear();
+    SENT.lock().unwrap().clear();
     HIDING.store(false, Ordering::Relaxed);
     *HELD.lock().unwrap() = None;
 }
@@ -103,6 +147,15 @@ mod tests {
         stop_hiding();
         forget();
         assert!(!worn_by(7) && !start_hiding());
+    }
+
+    #[test]
+    fn the_client_hears_whose_tags_to_leave_out() {
+        receive_wearers(&encode_ids(&[3, 41]));
+        assert!(untagged(3) && untagged(41) && !untagged(4));
+        receive_wearers(&encode_ids(&[]));
+        assert!(!untagged(3));
+        assert_eq!(decode_ids(b"x\n"), None);
     }
 }
 
