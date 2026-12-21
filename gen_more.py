@@ -722,7 +722,7 @@ recipes["plain_shimenawa_rope"] = plain
 recipes["third_eye"] = {
     "type": "minecraft:crafting_shaped", "category": "misc", "pattern": ["XXX", "XYX", "XXX"],
     "key": {"X": "minecraft:redstone", "Y": "minecraft:ender_pearl"}, "result": {"id": "thkaguyamod:third_eye"}}
-write(od.parent / "curios/tags/item/belt.json", {"values": ["thkaguyamod:third_eye"]})
+# The 3rd Eye's belt tag is Curios Horizon's own (curios_horizon/tags/item/belt.json).
 eye = od / "horizon/item/third_eye.json"
 worn = json.loads(eye.read_text())
 worn["components"]["minecraft:lore"] = [

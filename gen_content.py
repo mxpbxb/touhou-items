@@ -368,6 +368,8 @@ authors = ["kuro-anco (Touhou Items Mod)", "SPELLCARD PLUS authors", "Katrix (Jo
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
-namespaces = ["curios"]
+
+[dependencies]
+thkaguyamod_native = "=0.9.0"
 ''', encoding="utf-8")
 print("built", out)
