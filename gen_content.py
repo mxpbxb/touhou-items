@@ -14,7 +14,7 @@ from pathlib import Path
 
 jar, out = Path(sys.argv[1]), Path(sys.argv[2])
 grimoire = Path(sys.argv[3]) / "assets" / "grimoireofalice" / "textures" / "items" if len(sys.argv) > 3 else None
-NS, VERSION = "thkaguyamod", "0.11.2"
+NS, VERSION = "thkaguyamod", "0.12.0"
 src = jar / "assets" / NS / "textures"
 if out.exists():
     shutil.rmtree(out)

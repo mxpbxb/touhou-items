@@ -19,7 +19,8 @@ GI = jars / "grimoire" / "assets" / "grimoireofalice" / "textures"
 JT = jars / "jtg" / "assets" / "journeytogensokyo" / "textures"
 SP = jars / "spellcard" / "assets" / "spellcardplusmod" / "textures" / "items"
 SRC = jars.parent / "src"
-ROOT = {"k": K / "items", "g": GI / "items", "j": JT / "items", "s": SP}
+# "a": this port's own art (art/): the Closed 3rd Eye in the 3rd Eye's reds, and Koishi's Eye.
+ROOT = {"k": K / "items", "g": GI / "items", "j": JT / "items", "s": SP, "a": Path(__file__).resolve().parent / "art"}
 
 # 1.7.10's potion numbers, as 26.3 names them
 POTION = {
@@ -112,7 +113,9 @@ MORE = [
     ("kappa_cap", "k:kappaCap", "Kappa Cap", HELMET, armor("head", 1, 200)),
     ("suwako_hat", "k:Kerobou", "Suwako's Hat", HELMET, armor("head", 2, 200)),
     ("third_eye", "k:thirdEye_0", "3rd Eye", PAPER, {}),
-    ("closed_third_eye", "k:closedThirdEye", "Closed 3rd Eye", PAPER, {}),
+    ("closed_third_eye", "a:closed_third_eye_red", "Closed 3rd Eye", PAPER, {}),
+    # Koishi's Eye: the Closed 3rd Eye's own purple art. No recipe, no use: only itself.
+    ("koishi_eye", "a:koishi_eye", "Koishi's Eye", PAPER, {}),
     ("nazrin_pendulum", "k:pendulum", "Nazrin Pendulum", PAPER, STACK(16)),
     ("ship_ghost_dipper_empty", "k:hisyaku_0", "Ship Ghost's Dipper", PAPER, {}),
     ("ship_ghost_dipper", "k:hisyaku_1", "Ship Ghost's Dipper (Filled)", PAPER, {}),
@@ -214,7 +217,7 @@ MORE += [
 NO_BEHAVIOUR = {"kinkakuji", "aja_red_stone", "magic_broom", "sakuya_watch", "gap", "gap_folding_umbrella", "third_eye",
                 "nazrin_pendulum", "ship_ghost_dipper_empty", "ship_ghost_dipper", "sorcerer_sutra_scroll",
                 "wall_passing_chisel", "stockpiling_misfortune", "yin_yang_orb_yukari", "goa_enchanted_book",
-                "youkai_book", "goa_third_eye", "floating_hina_doll", "suwako_hat", "marisa_hat"}
+                "youkai_book", "goa_third_eye", "floating_hina_doll", "suwako_hat", "marisa_hat", "koishi_eye"}
 
 
 def texture(code):
