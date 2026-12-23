@@ -726,6 +726,12 @@ recipes["plain_shimenawa_rope"] = plain
 recipes["closed_third_eye"] = {
     "type": "minecraft:crafting_shaped", "category": "misc", "pattern": ["XXX", "XYX", "XXX"],
     "key": {"X": "minecraft:redstone", "Y": "minecraft:ender_pearl"}, "result": {"id": "thkaguyamod:closed_third_eye"}}
+# Alice Dolls Restringed's Satori Doll: a Closed 3rd Eye over a Doll Core (only when Alice Dolls is there).
+recipes["satori_doll"] = {
+    "neoforge:conditions": [{"type": "neoforge:item_exists", "item": "alice_dolls:doll_core"},
+                            {"type": "neoforge:item_exists", "item": "alice_dolls:satori_doll"}],
+    "type": "minecraft:crafting_shaped", "category": "misc", "pattern": ["E", "H"],
+    "key": {"E": "thkaguyamod:closed_third_eye", "H": "alice_dolls:doll_core"}, "result": {"id": "alice_dolls:satori_doll"}}
 # Its belt tag is Curios Horizon's own (curios_horizon/tags/item/belt.json).
 more_tab.remove(f"{NS}:third_eye")
 eye = od / "horizon/item/closed_third_eye.json"
