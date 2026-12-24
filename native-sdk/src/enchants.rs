@@ -2,7 +2,8 @@
 //! This mod's shots are its own, not the game's projectiles, so Alice can't reach them: while a
 //! player fires from an item, what that item carries is read here and goes with each shot.
 //!
-//! - Speedy Danmaku (`alice_dolls_native:speedy`, I-II): twice as fast at I, three times at II.
+//! - Speedy Danmaku (`alice_dolls_native:speedy`, I-II): twice as fast at I, three times at II; on
+//!   anything but a gohei, only I works.
 //! - Ender's Ender (`alice_dolls_native:enders_ender`): the shot hurts endermen as magic, which
 //!   they don't teleport from, in place of the thrown hit they dodge.
 //!
@@ -17,6 +18,8 @@ use crate::shot::Shot;
 
 pub const SPEEDY: &str = "alice_dolls_native:speedy";
 pub const ENDERS_ENDER: &str = "alice_dolls_native:enders_ender";
+/// The goheis here: Speedy works on them at II (Alice's gohei tag).
+pub const GOHEIS: [&str; 3] = ["thkaguyamod:hakurei_gohei", "thkaguyamod:miko_stick", "thkaguyamod:maid_gohei"];
 
 /// What the shots fired now carry.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,8 +32,9 @@ pub struct Boost {
 impl Boost {
     pub const NONE: Boost = Boost { speed: 1.0, ender: false };
 
-    pub fn of_levels(speedy: u32, enders_ender: u32) -> Boost {
-        Boost { speed: f64::from(speedy.min(2) + 1), ender: enders_ender > 0 }
+    pub fn of_levels(gohei: bool, speedy: u32, enders_ender: u32) -> Boost {
+        let cap = if gohei { 2 } else { 1 };
+        Boost { speed: f64::from(speedy.min(cap) + 1), ender: enders_ender > 0 }
     }
 
     /// `shot`, as fired with these.
@@ -75,7 +79,7 @@ pub fn scope(host: &mut dyn ServerHost, p: &Caster, item: &str) -> Scope {
         (stack.item().id(host) == item).then_some(stack)
     });
     let boost = stack.map_or(Boost::NONE, |stack| {
-        Boost::of_levels(level(host, &stack, SPEEDY), level(host, &stack, ENDERS_ENDER))
+        Boost::of_levels(GOHEIS.contains(&item), level(host, &stack, SPEEDY), level(host, &stack, ENDERS_ENDER))
     });
     set(boost)
 }
@@ -130,14 +134,15 @@ mod tests {
 
     #[test]
     fn speedy_doubles_then_triples_and_caps() {
-        assert_eq!([0, 1, 2, 7].map(|l| Boost::of_levels(l, 0).speed), [1.0, 2.0, 3.0, 3.0]);
+        assert_eq!([0, 1, 2, 7].map(|l| Boost::of_levels(true, l, 0).speed), [1.0, 2.0, 3.0, 3.0]);
+        assert_eq!([0, 1, 2].map(|l| Boost::of_levels(false, l, 0).speed), [1.0, 2.0, 2.0]);
     }
 
     #[test]
     fn a_boosted_shot_flies_faster_all_the_way() {
         let plain = a_shot();
         let mut fast = a_shot();
-        Boost::of_levels(2, 1).apply(&mut fast);
+        Boost::of_levels(true, 2, 1).apply(&mut fast);
         assert!((fast.speed() - plain.speed() * 3.0).abs() < 1e-5);
         assert!((fast.limit - plain.limit * 3.0).abs() < 1e-9);
         assert!((fast.first_speed - plain.first_speed * 3.0).abs() < 1e-9);
@@ -151,12 +156,12 @@ mod tests {
     fn scopes_nest_and_end() {
         assert_eq!(current(), Boost::NONE);
         {
-            let _outer = set(Boost::of_levels(1, 0));
+            let _outer = set(Boost::of_levels(true, 1, 0));
             {
-                let _inner = set(Boost::of_levels(2, 1));
-                assert_eq!(current(), Boost::of_levels(2, 1));
+                let _inner = set(Boost::of_levels(true, 2, 1));
+                assert_eq!(current(), Boost::of_levels(true, 2, 1));
             }
-            assert_eq!(current(), Boost::of_levels(1, 0));
+            assert_eq!(current(), Boost::of_levels(true, 1, 0));
         }
         assert_eq!(current(), Boost::NONE);
     }

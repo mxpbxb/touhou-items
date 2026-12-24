@@ -760,5 +760,38 @@ print(f"recipes: {len(recipes)} written, {len(skipped)} left out")
 for s in skipped:
     print("  left out:", s)
 
+# Touhou Little Maid's Hakurei Gohei (TartaricAcid and contributors, CC BY-NC-SA 4.0), its art and
+# its numbers: no recipe. In a player's hand it is Little Maid's melee weapon, 5 damage at a slow
+# swing (attack speed 2), 1200 uses, never repaired, enchantability 15. It takes Unbreaking, Mending
+# and Curse of Vanishing, and Little Maid's danmaku enchantments, which Alice Dolls Restringed adds.
+TLM = jars / "tlm" / "x" / "assets" / "touhou_little_maid" / "textures" / "item"
+copy(TLM / "hakurei_gohei.png", oa / "textures" / "item" / "maid_gohei.png")
+(oa / "licenses").mkdir(parents=True, exist_ok=True)
+(oa / "licenses" / "touhou-little-maid.txt").write_text(
+    "textures/item/maid_gohei.png: the Hakurei Gohei from Touhou Little Maid (TartaricAcid and\n"
+    "contributors), CC BY-NC-SA 4.0.\nhttps://creativecommons.org/licenses/by-nc-sa/4.0/\n")
+write(od / "horizon" / "item" / "maid_gohei.json", {
+    "template": "minecraft:iron_sword", "max_stack_size": 1, "rarity": "rare", "components": {
+        "minecraft:item_name": {"translate": f"item.{NS}.maid_gohei"},
+        "!minecraft:tool": {}, "!minecraft:repairable": {},
+        "minecraft:max_damage": 1200,
+        "minecraft:attribute_modifiers": [
+            {"type": "minecraft:attack_damage", "id": "minecraft:base_attack_damage", "amount": 4,
+             "operation": "add_value", "slot": "mainhand"},
+            {"type": "minecraft:attack_speed", "id": "minecraft:base_attack_speed", "amount": -2.0,
+             "operation": "add_value", "slot": "mainhand"},
+        ],
+        "minecraft:enchantable": {"value": 15},
+    }})
+write(oa / "items" / "maid_gohei.json", {"model": {"type": "minecraft:model", "model": f"{NS}:item/maid_gohei"}})
+write(oa / "models" / "item" / "maid_gohei.json", {"parent": "minecraft:item/handheld", "textures": {"layer0": f"{NS}:item/maid_gohei"}})
+lang[f"item.{NS}.maid_gohei"] = "Hakurei's Gohei"
+more_tab.append(f"{NS}:maid_gohei")
+for tag in ("enchantable/durability", "enchantable/vanishing"):
+    path = out / "data" / "minecraft" / "tags" / "item" / f"{tag}.json"
+    t = json.loads(path.read_text())
+    t["values"].append(f"{NS}:maid_gohei")
+    write(path, t)
+
 MORE_TAB = more_tab
 BLOCK_TAB = [f"{NS}:{b[0]}" for b in BLOCKS]
