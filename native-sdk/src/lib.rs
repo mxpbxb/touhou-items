@@ -9,6 +9,7 @@
 //! The Giga Torch (`torch.rs`) is Torchmaster's Mega Torch, by Xalcon (MIT), brought in here.
 
 mod combo;
+mod enchants;
 mod rope;
 mod cards;
 pub mod eye;
@@ -162,7 +163,9 @@ fn fire_now(dimension: &str, owner: u32, f: impl FnOnce(&mut Fire)) {
         out: &mut out,
         rng: &mut server.rng,
     });
+    let boost = enchants::current();
     for mut shot in out {
+        boost.apply(&mut shot);
         shot.owner = owner;
         shot.by_player = true;
         shot.dirty = true;
@@ -509,7 +512,7 @@ impl Server {
                         dimension,
                         *id,
                         s.damage_for(s.by_player, difficulty),
-                        "minecraft:thrown",
+                        enchants::hit_kind(s.ender, kind),
                         Some(s.owner),
                     );
                 }
@@ -557,7 +560,7 @@ impl Server {
                         dimension,
                         *id,
                         s.damage_for(s.by_player, difficulty),
-                        "minecraft:thrown",
+                        enchants::hit_kind(s.ender, kind),
                         Some(s.owner),
                     );
                     if !keep {

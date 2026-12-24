@@ -163,6 +163,8 @@ pub struct Shot {
     pub target: u32,
     /// Ticks it stays still for, in stopped time (Sakuya's watch).
     pub frozen: u8,
+    /// Fired from an item with Ender's Ender: it hurts endermen (`enchants`).
+    pub ender: bool,
 }
 
 /// What a tick's first half found.
@@ -233,6 +235,7 @@ impl Shot {
             y_offset: 0.0,
             target: 0,
             frozen: 0,
+            ender: false,
         };
         s.face_angle();
         s
@@ -506,6 +509,7 @@ impl Shot {
             y_offset: 0.0,
             target: 0,
             frozen: 0,
+            ender: false,
         };
         Some((shot, r.0))
     }

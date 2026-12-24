@@ -284,6 +284,7 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
     let Some(p) = host.acting_caster() else {
         return Flow::Continue;
     };
+    let _enchants = crate::enchants::scope(host, &p, item);
     let look = actor(&p).look();
     let from = eye(&p) + look * 0.8;
     let me = p.entity_id as u32;
@@ -637,6 +638,7 @@ pub fn release(host: &mut dyn ServerHost, item: &str, entity: Option<i32>, time_
     let server = entity
         .and_then(|id| host.casters().into_iter().find(|p| p.entity_id == id))
         .or_else(|| host.acting_caster());
+    let _enchants = server.as_ref().map(|p| crate::enchants::scope(host, p, item));
     let look = server
         .as_ref()
         .map_or(v3(0.0, 0.0, 1.0), |p| actor(p).look());
