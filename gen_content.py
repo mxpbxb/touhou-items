@@ -14,7 +14,7 @@ from pathlib import Path
 
 jar, out = Path(sys.argv[1]), Path(sys.argv[2])
 grimoire = Path(sys.argv[3]) / "assets" / "grimoireofalice" / "textures" / "items" if len(sys.argv) > 3 else None
-NS, VERSION = "thkaguyamod", "0.12.0"
+NS, VERSION = "thkaguyamod", "0.12.1"
 src = jar / "assets" / NS / "textures"
 if out.exists():
     shutil.rmtree(out)
@@ -144,7 +144,12 @@ def sword(damage, durability, speed=-2.4, extra=None):
              "operation": "add_value", "slot": "mainhand"},
         ],
     }
-    c.update(extra or {})
+    for k, v in (extra or {}).items():
+        if k == "minecraft:attribute_modifiers":
+            c[k].append({"type": "minecraft:entity_interaction_range", "id": f"{NS}:hammer_reach", "amount": 1.0,
+                         "operation": "add_value", "slot": "mainhand"})
+        else:
+            c[k] = v
     return c
 
 
@@ -155,6 +160,9 @@ LEAVES = {"minecraft:tool": {"rules": [
     {"blocks": "#minecraft:leaves", "speed": 15.0, "correct_for_drops": True},
     {"blocks": "minecraft:cobweb", "speed": 15.0, "correct_for_drops": True},
 ], "damage_per_block": 1, "can_destroy_blocks_in_creative": False}}
+
+# The Mochi Hammer reaches a block past a sword (4 blocks; a spear's jab reaches 4.5).
+HAMMER_REACH = {"minecraft:attribute_modifiers": None}
 
 # Takes the enchantments a sword takes, at an enchanting table or an anvil (see the tags below).
 ENCHANT = {"minecraft:enchantable": {"value": 14}}
@@ -218,7 +226,7 @@ ITEMS = [
     ("nuclear_control_rod", "nuclearControlRod", "Nuclear Control Rod", "minecraft:paper",
      weapon(dict(CHARGE, **{"minecraft:max_damage": 36}))),
     # Grimoire of Alice's weapons: its "goldyron" swords are 4 + 3, its others 4 (made a little stronger here).
-    ("mochi_hammer", G + "MochiHammer", "Mochi Hammer", "minecraft:iron_sword", weapon(sword(11, 1000, speed=-3.0))),
+    ("mochi_hammer", G + "MochiHammer", "Mochi Hammer", "minecraft:iron_sword", weapon(sword(11, 1000, speed=-3.0, extra=HAMMER_REACH))),
     ("momiji_scimitar", G + "MomijisScimitarSword", "Momiji's Scimitar", "minecraft:iron_sword", weapon(sword(7, 1000))),
     ("sword_of_kusanagi", G + "SwordofKusanagi", "Sword of Kusanagi", "minecraft:iron_sword", weapon(sword(7, 1000, extra=LEAVES))),
     ("nue_trident", G + "NueTrident", "Nue's Trident", "minecraft:iron_sword", weapon(sword(6, 1000, speed=-2.8))),
@@ -248,12 +256,14 @@ for item, texture, name, template, components in ITEMS:
     lang[f"item.{NS}.{item}"] = name
 lang[f"itemGroup.{NS}.items"] = "Touhou Items"
 
-# Every weapon takes a sword's enchantments; the ones that are swords count as swords.
+# Every weapon takes a sword's enchantments; the ones that are swords count as swords. The Mochi
+# Hammer takes no Sweeping Edge (it isn't in `enchantable/sword`) but takes Breach, as a mace does.
 weapons = [i[0] for i in ITEMS if "minecraft:enchantable" in i[4]]
 swords = [i[0] for i in ITEMS if i[0] in weapons and i[3] == "minecraft:iron_sword"]
 for tag, members in {
     "swords": swords,
-    "enchantable/sword": weapons,
+    "enchantable/sword": [w for w in weapons if w != "mochi_hammer"],
+    "enchantable/mace": ["mochi_hammer"],
     "enchantable/sharp_weapon": weapons,
     "enchantable/melee_weapon": weapons,
     "enchantable/weapon": weapons,
@@ -271,12 +281,12 @@ write(od / "recipe" / "point_item_from_max_point_items.json", {
     "result": {"id": f"{NS}:point_item"},
 })
 
-# The Mochi Hammer: Grimoire of Alice's shape, with two diamonds and ancient debris for its head.
+# The Mochi Hammer: Grimoire of Alice's shape, its head two diamonds and three netherite ingots.
 if grimoire is not None:
     write(od / "recipe" / "mochi_hammer.json", {
         "type": "minecraft:crafting_shaped", "category": "equipment",
-        "pattern": ["DBD", " S ", " S "],
-        "key": {"D": "minecraft:diamond", "B": "minecraft:ancient_debris", "S": "minecraft:stick"},
+        "pattern": ["DND", "NSN", " S "],
+        "key": {"D": "minecraft:diamond", "N": "minecraft:netherite_ingot", "S": "minecraft:stick"},
         "result": {"id": f"{NS}:mochi_hammer"},
     })
 # ---- The Giga Torch and the Max Doll Point ----
