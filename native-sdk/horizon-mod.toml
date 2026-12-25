@@ -13,25 +13,11 @@ horizon = "1db5e591ac6d5dad91bd32cc7050ce58fddbaa31"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 [[native.mixin]]
-id = "eye-off-the-locator-bar"
-kind = "HEAD"
-cancellable = true
-target = "horizon_client_lib::lan::waypoints::Waypoints::tick_level"
-helper = "src/mixins/eye_locator.rs"
-bindings = [
-    { name = "waypoints", ty = "&mut Waypoints", value = "&mut *self" },
-    { name = "players", ty = "&[Player]", value = "players" },
-    { name = "away", ty = "&[(u128, u32)]", value = "away" },
-    { name = "respawned", ty = "&[u128]", value = "respawned" },
-    { name = "locator_bar", ty = "bool", value = "locator_bar" },
-]
-
-[[native.mixin]]
 id = "eye-off-the-minimap"
 kind = "HEAD"
 cancellable = true
 priority = 200
-target = "horizon_client::game::extras::Game<'_>::draw_extras"
+target = "horizon_client::game::extras::Game::draw_extras"
 helper = "src/mixins/eye_minimap.rs"
 bindings = [
     { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
