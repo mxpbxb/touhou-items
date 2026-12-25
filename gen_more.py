@@ -324,7 +324,7 @@ block("shroom", "Shroom", "minecraft:red_mushroom", {"hardness": 0.0, "explosion
       {"all": (GB, "Shroom")}, shape="cross", mine=None)
 block("kyoumarubotan", "Kyoumarubotan", "minecraft:poppy", {"hardness": 0.0, "explosion_resistance": 0.0, "sounds": "minecraft:short_grass"},
       {"all": (GB, "Kyoumarubotan")}, shape="cross", mine=None)
-block("onbashira_pillar", "Onbashira", "minecraft:oak_log", {"hardness": 2.0, "explosion_resistance": 10.0, "sounds": "minecraft:oak_planks"},
+block("onbashira_pillar", "Onbashira", "minecraft:oak_planks", {"hardness": 2.0, "explosion_resistance": 10.0, "sounds": "minecraft:oak_planks"},
       {"side": (GB, "Onbashira_side"), "end": (GB, "Onbashira")}, shape="column", mine="axe")
 
 mineable = {}
