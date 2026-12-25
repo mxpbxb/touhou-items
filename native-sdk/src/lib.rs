@@ -153,6 +153,26 @@ fn wear(
         });
 }
 
+/// Gensokyo Flight tags a player whose heart has Range (Patchouli's).
+const RANGE_TAG: &str = "gensokyo_flight.special.range";
+
+/// Players' new shots, their cards' included, each looked at once: a Range owner's reach further.
+fn reach_further(host: &dyn ServerHost, shots: &mut [Shot]) {
+    let mut ranged: HashMap<u32, bool> = HashMap::new();
+    for s in shots.iter_mut().filter(|s| !s.ranged) {
+        s.ranged = true;
+        if !s.by_player {
+            continue;
+        }
+        let range = *ranged.entry(s.owner).or_insert_with(|| {
+            host.entity(s.owner).and_then(|e| e.tags(host)).is_some_and(|t| t.iter().any(|t| t == RANGE_TAG))
+        });
+        if range {
+            s.reach_further();
+        }
+    }
+}
+
 /// Fires what `f` fires from an item, by entity `owner`, in `dimension`.
 fn fire_now(dimension: &str, owner: u32, f: impl FnOnce(&mut Fire)) {
     let Ok(mut server) = SERVER.lock() else {
@@ -428,6 +448,7 @@ impl Server {
                 i += 1;
             }
         }
+        reach_further(host, &mut shots);
         let seed = u64::from(self.rng.int(u32::MAX)) << 32 | u64::from(self.rng.int(u32::MAX));
         let mut w = World::new(host, dimension, shots, self.next_id);
 
