@@ -85,7 +85,7 @@ pub fn scope(host: &mut dyn ServerHost, p: &Caster, item: &str) -> Scope {
 }
 
 /// The level of the enchantment `id` on `stack`.
-fn level(host: &dyn Host, stack: &ItemStack, id: &str) -> u32 {
+pub fn level(host: &dyn Host, stack: &ItemStack, id: &str) -> u32 {
     let Some(key) = mod_api::ComponentId::new("minecraft:enchantments") else { return 0 };
     let Some(Tag::Compound(c)) = ItemResource::of(stack).value(host, &key) else { return 0 };
     let levels = match c.get(&"levels".into()) {

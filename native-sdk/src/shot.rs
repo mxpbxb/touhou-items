@@ -58,6 +58,8 @@ pub mod special {
     pub const WIND: i32 = 180;
     /// Perfect Freeze's frozen shot: still, then off again from its twentieth tick.
     pub const FREEZE: i32 = 900;
+    /// Sets what it hits burning for four seconds (no fire is placed, so none spreads).
+    pub const IGNITE: i32 = 7001;
 }
 
 /// `ShotData`: what a pattern asks for.

@@ -1,6 +1,6 @@
 id = "thkaguyamod_native"
 name = "Touhou Items"
-version = "0.14.1"
+version = "0.14.20"
 description = "Touhou spell cards, danmaku, character weapons and Giga Torches."
 authors = ["kuro-anco", "mxpbxb"]
 api = "0.2"
@@ -11,6 +11,15 @@ capabilities = ["registries"]
 game = "26.3"
 horizon = "1db5e591ac6d5dad91bd32cc7050ce58fddbaa31"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+[[native.mixin]]
+id = "eye-off-the-locator-bar"
+kind = "HEAD"
+priority = 100
+cancellable = true
+target = "horizon_client::game::lan_waypoints::Game::lan_update_waypoints"
+helper = "src/mixins/eye_locator.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
 
 [[native.mixin]]
 id = "eye-off-the-minimap"
@@ -28,14 +37,14 @@ bindings = [
 [[native.mixin]]
 id = "eye-before-a-death-is-told"
 kind = "HEAD"
-target = "horizon_client::game::native_hooks::base::Game<'_>::native_player_died"
+target = "horizon_client::game::native_hooks::base::Game::native_player_died"
 helper = "src/mixins/eye_death.rs"
 bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }, { name = "player", ty = "u128", value = "player" }]
 
 [[native.mixin]]
 id = "eye-after-a-death-is-told"
 kind = "HEAD"
-target = "horizon_client::game::scoreboard::Game<'_>::score_player_died"
+target = "horizon_client::game::scoreboard::Game::score_player_died"
 helper = "src/mixins/eye_after.rs"
 bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
 
