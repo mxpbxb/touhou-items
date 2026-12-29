@@ -27,6 +27,7 @@ mod rt;
 mod sdk;
 mod seiga;
 mod cirno;
+mod signature;
 mod tome;
 mod shot;
 mod torch;
@@ -1381,6 +1382,7 @@ impl Hooks for Mod {
         combo::server_tick(host);
         seiga::tick(host);
         cirno::tick(host);
+        signature::tick(host);
         tome::tick(host);
     }
 
