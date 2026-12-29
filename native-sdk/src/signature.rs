@@ -1,8 +1,9 @@
-//! Yukari's, Remilia's and Flandre's own danmaku spells (Lunatic's Magic page asks for one with its
+//! Yukari's, Remilia's, Flandre's and Letty's own danmaku spells (Lunatic's Magic page asks for one with its
 //! tag), after spells of theirs that no spell card here has:
 //! - Yukari's Barrier "Quadruple Barrier": four squares of talismans, one in another, spread from her.
 //! - Remilia's Scarlet Sign "Scarlet Meister": a wide sweep of great red shots, each trailing small ones.
 //! - Flandre's Taboo "Cranberry Trap": two rings around what she looks at close in on it.
+//! - Letty's "Winter Sign": rings of ice burst out all around her, and freeze as Cirno's do.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -19,7 +20,8 @@ use crate::vec::{V3, angle, v3};
 pub const BARRIER_TAG: &str = "thkaguyamod.yukari_fire";
 pub const MEISTER_TAG: &str = "thkaguyamod.remilia_fire";
 pub const TRAP_TAG: &str = "thkaguyamod.flandre_fire";
-const TAGS: [&str; 3] = [BARRIER_TAG, MEISTER_TAG, TRAP_TAG];
+pub const WINTER_TAG: &str = "thkaguyamod.letty_fire";
+const TAGS: [&str; 4] = [BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG];
 
 /// A cast costs a level of experience (VEXP first, at double) and a food point.
 const TENTHS: u32 = 20;
@@ -34,6 +36,7 @@ const TRAP_DAMAGE: f32 = 4.0;
 /// How far off the trap closes when she looks at nothing, and its radius.
 const TRAP_AT: f64 = 8.0;
 const TRAP_RADIUS: f64 = 5.0;
+const WINTER_DAMAGE: f32 = 3.0;
 
 /// Ticks so far, and when each player's is ready again.
 static NOW: Mutex<u64> = Mutex::new(0);
@@ -93,6 +96,18 @@ fn trap(f: &mut Fire<'_>, at: V3, boost: f32) {
     }
 }
 
+/// Five rings of ice, each a little after the last: level, and a little up and down.
+fn winter(f: &mut Fire<'_>, at: V3, boost: f32) {
+    for (ring, pitch) in [0.0_f32, -14.0, 10.0, -28.0, 0.0].into_iter().enumerate() {
+        for i in 0..16 {
+            let out = angle(22.5 * i as f32 + 11.25 * (ring % 2) as f32, pitch);
+            let delay = 4 * ring as i32;
+            let d = shot_full(form::CRYSTAL, color::AQUA, 0.3, WINTER_DAMAGE * boost, delay, delay + 20, 0);
+            f.shot(at + out * 0.8, out, 0.0, 0.5, 0.5, 0.0, V3::ZERO, d);
+        }
+    }
+}
+
 fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
     let me = p.entity_id as u32;
     if let Some(ready) = READY.lock().ok().and_then(|r| r.get(&p.uuid).copied()).filter(|r| now < *r) {
@@ -122,6 +137,11 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
         MEISTER_TAG => {
             crate::fire_now(&p.dimension, me, |f| meister(f, eye + look * 0.8, p.yaw, p.pitch, boost));
             ("minecraft:entity.blaze.shoot", 0.6)
+        }
+        WINTER_TAG => {
+            let middle = feet + v3(0.0, f64::from(p.eye_height) * 0.6, 0.0);
+            crate::cirno::chill(crate::fire_now(&p.dimension, me, |f| winter(f, middle, boost)));
+            ("minecraft:block.glass.break", 0.8)
         }
         _ => {
             let at = crate::find_target(host, p).map_or(eye + look * TRAP_AT, |(_, at)| at);
@@ -187,6 +207,23 @@ mod tests {
                 near = near.min((s.pos - at).length());
             }
             assert!(near < 0.5, "{near}");
+        }
+    }
+
+    #[test]
+    fn winter_reaches_all_around() {
+        let at = v3(0.0, 64.0, 0.0);
+        let mut all = shots(|f| winter(f, at, 1.0));
+        assert_eq!(all.len(), 80);
+        for s in &mut all {
+            let mut far = 0.0_f64;
+            while s.step() {
+                far = far.max((s.pos - at).length());
+            }
+            assert!((7.0..13.0).contains(&far), "{far}");
+        }
+        for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            assert!(all.iter().any(|s| s.pos.x * x + s.pos.z * z > 5.0));
         }
     }
 

@@ -38,6 +38,16 @@ pub fn freezes(id: u32) -> bool {
     (*r as f32 / u32::MAX as f32) < FREEZE_CHANCE
 }
 
+/// Shots that freeze as hers do.
+pub fn chill(ids: impl IntoIterator<Item = u32>) {
+    if let Ok(mut o) = OURS.lock() {
+        if o.len() > 4096 {
+            o.clear();
+        }
+        o.extend(ids);
+    }
+}
+
 fn fire(host: &mut dyn ServerHost, p: &Caster) {
     let me = p.entity_id as u32;
     if !pay_levels(host, p, TENTHS, LEVELS) {
@@ -55,12 +65,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster) {
             f.shot(from, angle(yaw, p.pitch), 0.0, 1.6, 2.0, 0.0, V3::ZERO, shot_full(form::CRYSTAL, color::AQUA, 0.3, damage, 0, 60, 0));
         }
     });
-    if let Ok(mut o) = OURS.lock() {
-        if o.len() > 4096 {
-            o.clear();
-        }
-        o.extend(ids);
-    }
+    chill(ids);
     sound(host, p, "minecraft:block.glass.break", 1.6);
 }
 
