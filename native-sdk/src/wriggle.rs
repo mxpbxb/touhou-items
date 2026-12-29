@@ -100,27 +100,27 @@ pub fn natives(dimension: &str, biome: &str, night: bool) -> &'static [u8] {
     let b = biome.rsplit(':').next().unwrap_or(biome);
     let any = |of: &[&str]| of.iter().any(|w| b.contains(w));
     if dimension == "minecraft:the_end" {
-        &[ENDERMITE, GOZORA_AZURE]
+        &[END_BEE, GOZORA_AZURE]
     } else if dimension == "minecraft:the_nether" {
-        &[FIRE_BEETLE, ATLAS_MOTH, POSTMAN]
+        &[FIRE_BEETLE, SINISTER_BEE, ATLAS_MOTH, POSTMAN]
     } else if any(&["lush_caves"]) {
-        &[FIREFLY, EMERALD_PEACOCK, FIREFLY]
+        &[FIREFLY, EMERALD_PEACOCK, TROPICAL_BEE, FIREFLY]
     } else if any(&["deep_dark", "caves"]) {
-        &[SILVERFISH, FIREFLY]
+        &[GRUB, FIREFLY]
     } else if any(&["swamp"]) {
         if night { &[FIREFLY] } else { &[FIREFLY, EMERALD_PEACOCK, CICADA] }
     } else if any(&["jungle"]) {
-        if night { &[FIREFLY, ATLAS_MOTH] } else { &[BLUE_MORPHO, POSTMAN, EMERALD_PEACOCK, CICADA] }
+        if night { &[FIREFLY, ATLAS_MOTH] } else { &[BLUE_MORPHO, POSTMAN, TROPICAL_BEE, EMERALD_PEACOCK, CICADA, CATERPILLAR] }
     } else if any(&["desert", "badlands", "savanna"]) {
         if night { &[BRIMSTONE_MOTH, ATLAS_MOTH] } else { &[MONARCH, CITRUS_SWALLOW] }
     } else if any(&["snow", "frozen", "ice", "jagged", "grove"]) && !any(&["cherry"]) {
-        &[CABBAGE_WHITE, GOZORA_AZURE]
+        &[ICY_BEE, CABBAGE_WHITE, GOZORA_AZURE]
     } else if any(&["ocean", "beach", "shore", "river", "stony", "windswept"]) {
         if night { &[FIREFLY, BRIMSTONE_MOTH] } else { &[GOZORA_AZURE, CABBAGE_WHITE] }
     } else if any(&["pale_garden"]) {
         &[ATLAS_MOTH, SPECKLED_WOOD]
     } else if any(&["forest", "taiga"]) && !any(&["flower"]) {
-        if night { &[FIREFLY, FIREFLY, BRIMSTONE_MOTH] } else { &[SPECKLED_WOOD, BEE, CICADA, CITRUS_SWALLOW] }
+        if night { &[FIREFLY, FIREFLY, BRIMSTONE_MOTH] } else { &[SPECKLED_WOOD, BEE, CICADA, CITRUS_SWALLOW, CATERPILLAR] }
     } else if night {
         &[FIREFLY, BRIMSTONE_MOTH]
     } else {
@@ -448,13 +448,13 @@ mod tests {
         for biome in ["minecraft:plains", "minecraft:swamp", "minecraft:jungle", "minecraft:snowy_plains", "minecraft:cherry_grove", "x:odd", ""] {
             for night in [false, true] {
                 let n = natives(over, biome, night);
-                assert!(!n.is_empty() && !n.contains(&8) && !n.contains(&9) && n.iter().all(|k| *k <= bugs::FIRE_BEETLE));
+                assert!(!n.is_empty() && !n.contains(&8) && !n.contains(&9) && n.iter().all(|k| *k <= bugs::END_BEE));
             }
         }
         assert_eq!(natives(over, "minecraft:swamp", true), &[bugs::FIREFLY]);
         assert!(natives(over, "minecraft:meadow", false).contains(&bugs::BEE));
-        assert!(natives(over, "minecraft:deep_dark", false).contains(&bugs::SILVERFISH));
-        assert!(natives("minecraft:the_end", "minecraft:the_end", false).contains(&bugs::ENDERMITE));
+        assert!(natives(over, "minecraft:deep_dark", false).contains(&bugs::GRUB));
+        assert!(natives("minecraft:the_end", "minecraft:the_end", false).contains(&bugs::END_BEE));
     }
 
     #[test]

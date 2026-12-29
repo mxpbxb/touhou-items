@@ -1,7 +1,6 @@
 //! Wriggle's bugs on the client: the server says who has which (`wriggle`), and each client flies
 //! them round her itself, so a swarm costs one short message when it changes and no entity.
-//! Bees, silverfish and endermites wear the game's own textures; butterflies and moths are
-//! Forestry's, and fireflies, cicadas and fire beetles Twilight Forest's.
+//! Bees, butterflies and moths are Forestry's, caterpillars and grubs the game's endermite recoloured, and fireflies, cicadas and fire beetles Twilight Forest's.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -15,8 +14,10 @@ pub const PAYLOAD: &str = "thkaguyamod_native:swarm";
 
 pub const FIREFLY: u8 = 0;
 pub const BEE: u8 = 1;
-pub const SILVERFISH: u8 = 2;
-pub const ENDERMITE: u8 = 3;
+/// A green endermite.
+pub const CATERPILLAR: u8 = 2;
+/// A yellow one.
+pub const GRUB: u8 = 3;
 pub const MONARCH: u8 = 4;
 pub const BLUE_MORPHO: u8 = 5;
 pub const CABBAGE_WHITE: u8 = 6;
@@ -31,12 +32,16 @@ pub const BRIMSTONE_MOTH: u8 = 15;
 // From 16 on, a shot of one is the next form.
 pub const CICADA: u8 = 16;
 pub const FIRE_BEETLE: u8 = 17;
+pub const TROPICAL_BEE: u8 = 18;
+pub const ICY_BEE: u8 = 19;
+pub const SINISTER_BEE: u8 = 20;
+pub const END_BEE: u8 = 21;
 
-pub const SPRITES: [&str; 16] = [
+pub const SPRITES: [&str; 20] = [
     "thkaguyamod:entity/bug/firefly",
-    "minecraft:entity/bee/bee",
-    "minecraft:entity/silverfish/silverfish",
-    "minecraft:entity/endermite/endermite",
+    "thkaguyamod:entity/bug/honey_bee",
+    "thkaguyamod:entity/bug/caterpillar",
+    "thkaguyamod:entity/bug/grub",
     "thkaguyamod:entity/bug/monarch",
     "thkaguyamod:entity/bug/blue_morpho",
     "thkaguyamod:entity/bug/cabbage_white",
@@ -49,12 +54,16 @@ pub const SPRITES: [&str; 16] = [
     "thkaguyamod:entity/bug/brimstone_moth",
     "thkaguyamod:entity/bug/cicada",
     "thkaguyamod:entity/bug/fire_beetle",
+    "thkaguyamod:entity/bug/tropical_bee",
+    "thkaguyamod:entity/bug/icy_bee",
+    "thkaguyamod:entity/bug/sinister_bee",
+    "thkaguyamod:entity/bug/end_bee",
 ];
 
 fn sprite(kind: u8) -> &'static str {
     SPRITES[match kind {
         0..=7 => usize::from(kind),
-        10..=17 => usize::from(kind) - 2,
+        10..=21 => usize::from(kind) - 2,
         _ => 0,
     }]
 }
@@ -215,16 +224,7 @@ fn wing(out: &mut Batch, tex: &'static str, hinge: V3, along: V3, out_way: V3, l
     quad(out, tex, [front, back, back + out_way, front + out_way], uv, sheet, argb);
 }
 
-/// The bodies of the two that crawl: each piece's size and place on its sheet, from the head.
-const SILVERFISH_PIECES: [([f32; 3], [f32; 2]); 7] = [
-    ([3.0, 2.0, 2.0], [0.0, 0.0]),
-    ([4.0, 3.0, 2.0], [0.0, 4.0]),
-    ([6.0, 4.0, 3.0], [0.0, 9.0]),
-    ([3.0, 3.0, 3.0], [0.0, 16.0]),
-    ([2.0, 2.0, 3.0], [0.0, 22.0]),
-    ([2.0, 1.0, 2.0], [11.0, 0.0]),
-    ([1.0, 1.0, 2.0], [13.0, 4.0]),
-];
+/// An endermite's body: each piece's size and place on its sheet, from the head.
 const ENDERMITE_PIECES: [([f32; 3], [f32; 2]); 4] = [
     ([4.0, 3.0, 2.0], [0.0, 0.0]),
     ([6.0, 4.0, 5.0], [0.0, 5.0]),
@@ -232,8 +232,20 @@ const ENDERMITE_PIECES: [([f32; 3], [f32; 2]); 4] = [
     ([1.0, 2.0, 1.0], [0.0, 18.0]),
 ];
 
+/// Forestry's bee: each piece's size, place on its sheet and corner.
+const BEE_PIECES: [([f32; 3], [f32; 2], [f64; 3]); 8] = [
+    ([1.0, 2.0, 1.0], [18.0, 11.0], [0.0, 1.0, -2.0]),
+    ([3.0, 3.0, 1.0], [28.0, 14.0], [-1.0, 0.0, -1.0]),
+    ([3.0, 3.0, 3.0], [10.0, 14.0], [-1.0, 0.0, 1.0]),
+    ([2.0, 2.0, 1.0], [4.0, 14.0], [-0.5, 0.533, 4.0]),
+    ([1.0, 1.0, 1.0], [0.0, 14.0], [0.0, 1.0, 5.0]),
+    ([2.0, 2.0, 1.0], [22.0, 14.0], [-0.5, 0.5, 0.0]),
+    ([1.0, 1.0, 1.0], [22.0, 9.0], [-1.0, 0.0, -2.0]),
+    ([1.0, 1.0, 1.0], [18.0, 9.0], [1.0, 0.0, -2.0]),
+];
+
 fn crawls(kind: u8) -> bool {
-    matches!(kind, SILVERFISH | ENDERMITE | FIRE_BEETLE)
+    matches!(kind, CATERPILLAR | GRUB | FIRE_BEETLE)
 }
 
 /// Draws a bug of `kind` at `at` going `way`; `time` in ticks moves its wings, `shade` is the light on it.
@@ -294,23 +306,29 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
                 }
             }
         }
-        BEE => {
-            let k = 0.024;
-            let sheet = [64.0, 64.0];
-            cube(out, tex, at + f * (5.0 * k), axes, [7.0, 7.0, 10.0], [0.0, 0.0], sheet, k, argb);
-            let lift = 0.25 + 0.5 * (time * 2.1).sin();
-            for side in [-1.0, 1.0] {
-                let out_way = (r * (side * lift.cos()) + u * lift.sin()) * (9.0 * k);
-                let hinge = at + u * (3.5 * k) + r * (side * 1.5 * k) + f * (0.5 * k);
-                wing(out, tex, hinge, f, out_way, 6.0 * k, [15.0, 18.0, 6.0, 24.0], sheet, argb);
+        BEE | TROPICAL_BEE | ICY_BEE | SINISTER_BEE | END_BEE => {
+            let k = 0.03;
+            let sheet = [64.0, 32.0];
+            // Forestry's model: x to its left, y down, z back, about its middle.
+            let left = -r;
+            let place = |x: f64, y: f64, z: f64| at + left * ((x - 0.5) * k) - u * ((y - 1.5) * k) - f * ((z - 2.0) * k);
+            for (size, uv, [x, y, z]) in BEE_PIECES {
+                let nose = place(x + f64::from(size[0]) * 0.5, y + f64::from(size[1]) * 0.5, z);
+                cube(out, tex, nose, (f, left, u), size, uv, sheet, k, argb);
+            }
+            let lift = (time * 1.3).cos() * std::f64::consts::FRAC_PI_4;
+            for (side, hinge, uv) in [(1.0, 1.0, [6.0, 6.0, 9.0, 0.0]), (-1.0, 0.0, [9.0, 13.0, 6.0, 7.0])] {
+                let level = (left * side + f * 0.14).normalize();
+                let along = (f - left * (side * 0.14)).normalize();
+                let out_way = (level * lift.cos() + u * lift.sin()) * (3.0 * k);
+                wing(out, tex, place(hinge, -0.1, 2.5), along, out_way, 6.0 * k, uv, sheet, argb);
             }
         }
-        SILVERFISH | ENDERMITE => {
+        CATERPILLAR | GRUB => {
             let k = 0.026;
-            let pieces: &[([f32; 3], [f32; 2])] = if kind == SILVERFISH { &SILVERFISH_PIECES } else { &ENDERMITE_PIECES };
-            let long: f32 = pieces.iter().map(|p| p.0[2]).sum();
+            let long: f32 = ENDERMITE_PIECES.iter().map(|p| p.0[2]).sum();
             let mut back = 0.0;
-            for (i, (size, uv)) in pieces.iter().enumerate() {
+            for (i, (size, uv)) in ENDERMITE_PIECES.iter().enumerate() {
                 let sway = (time * 0.9 + i as f64 * 0.8).sin() * 0.6 * k;
                 let nose = at + f * (f64::from(long * 0.5 - back) * k) + u * (f64::from(size[1]) * 0.5 * k) + r * sway;
                 cube(out, tex, nose, axes, *size, *uv, [64.0, 32.0], k, argb);
@@ -405,7 +423,7 @@ mod tests {
 
     #[test]
     fn every_bug_is_drawn_small_and_where_it_is() {
-        for kind in (0..=7).chain(10..=17) {
+        for kind in (0..=7).chain(10..=21) {
             let mut b = Batch::new();
             let at = v3(10.0, 64.0, -5.0);
             one(&mut b, kind, at, v3(1.0, 0.0, 0.2), 13.0, 1.0, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0));
