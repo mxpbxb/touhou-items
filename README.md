@@ -86,6 +86,9 @@ cargo horizon-mod build   # in content/
 `extra/` holds the Giga Torch's and the Max Doll Point's art and Torchmaster's licence
 (`LICENSE-Torchmaster.txt`), which the content mod carries too.
 
+Murasa's Anchor uses the anchor model and texture of Eureka! Ships (Valkyrien Skies), under the
+Apache License 2.0 (`extra/LICENSE-Eureka.txt`).
+
 The native mod (`native/`) is built by the Horizon launcher (`native-build`), pinned to one Horizon
 revision.
 

@@ -1,0 +1,357 @@
+//! Sakuya's knives and her stopped time.
+//!
+//! The Throwing Knives are a bundle of eight that never runs out for long: each comes back by itself
+//! a moment after it is thrown. Use throws one, which goes wherever its thrower looks for as long as
+//! it flies; the attack key throws four at once in a spread, which fly straight.
+//!
+//! Time Stop (Lunatic's Magic page asks for it with [`TIME_TAG`]): every mob near her stands still
+//! where it is, in the air too, for five seconds. A mob held carries [`HELD_TAG`], so one unloaded
+//! or saved meanwhile is let go as it comes back.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use mod_api::{Hand, HostTransaction, ItemPlace, ItemStack, ServerHost, Text};
+
+use crate::items::{color, cooled, sound};
+use crate::sdk::{Caster, SpellHost};
+use crate::seiga::{has_tag, hunger, pay_levels};
+use crate::shot::{Shot, form, shot_full};
+use crate::vec::{V3, angle, v3};
+
+pub const KNIVES: &str = "thkaguyamod:throwing_knives";
+/// How many it holds; the item's `max_damage` is one more, so it never breaks.
+pub const HOLDS: u32 = 8;
+const SPREAD: u32 = 4;
+const RELOAD: Duration = Duration::from_millis(1500);
+/// Experience a knife costs, in levels (VEXP pays it at double).
+const LEVELS: f32 = 0.02;
+const DAMAGE: f32 = 5.0;
+const SPEED: f64 = 1.4;
+/// How far a guided knife turns in a tick, and how long it flies.
+const TURN: f64 = 24.0;
+const FLIES: i32 = 100;
+
+static GUIDED: LazyLock<Mutex<HashMap<u32, u32>>> = LazyLock::new(Default::default);
+static THROWN: LazyLock<Mutex<HashMap<u128, Instant>>> = LazyLock::new(Default::default);
+
+fn held(host: &mut dyn ServerHost, p: &Caster, hands: &[Hand]) -> Option<(Hand, ItemStack)> {
+    hands.iter().copied().find_map(|hand| {
+        let stack = (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host)?;
+        (stack.item().id(host) == KNIVES).then_some((hand, stack))
+    })
+}
+
+/// How many of `wanted` it throws with `gone` knives out.
+pub fn throws(gone: u32, wanted: u32) -> u32 {
+    HOLDS.saturating_sub(gone).min(wanted)
+}
+
+/// Throws one that follows the thrower's eyes, or four in a spread.
+pub fn throw(host: &mut dyn ServerHost, p: &Caster, spread: bool) {
+    let hands: &[Hand] = if spread { &[Hand::Main] } else { &[Hand::Main, Hand::Off] };
+    let Some((hand, stack)) = held(host, p, hands) else { return };
+    let n = throws(stack.damage(), if spread { SPREAD } else { 1 });
+    if n == 0 {
+        if cooled(p.uuid, "knives_out", Duration::from_secs(1)) {
+            host.action_bar(p.uuid, Text::literal("No knives left: they come back one by one"));
+        }
+        return;
+    }
+    let (what, wait) = if spread { ("knives_spread", 500) } else { ("knives_one", 200) };
+    if !cooled(p.uuid, what, Duration::from_millis(wait)) {
+        return;
+    }
+    if p.game_mode != 1 && !crate::gun::pay(host, p, LEVELS * n as f32) {
+        if cooled(p.uuid, "knives_xp", Duration::from_secs(2)) {
+            host.action_bar(p.uuid, Text::literal("Needs experience or VEXP"));
+        }
+        return;
+    }
+    let me = p.entity_id as u32;
+    let look = angle(p.yaw, p.pitch);
+    let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0) + look * 0.8;
+    let _enchants = crate::enchants::scope(host, p, KNIVES);
+    let ids = crate::fire_now(&p.dimension, me, |f| {
+        for i in 0..n {
+            let aside = (i as f32 - (n - 1) as f32 / 2.0) * 7.0;
+            let way = if spread { angle(p.yaw + aside, p.pitch) } else { look };
+            let d = shot_full(form::KNIFE, color::BLUE, 0.3, DAMAGE, 0, if spread { 50 } else { FLIES }, 0);
+            f.shot(from, way, 0.0, SPEED, SPEED, 0.0, V3::ZERO, d);
+        }
+    });
+    if !spread && let Ok(mut g) = GUIDED.lock() {
+        if g.len() > 1024 {
+            g.clear();
+        }
+        g.extend(ids.into_iter().map(|id| (id, me)));
+    }
+    sound(host, p, "minecraft:entity.arrow.shoot", 1.4);
+    if stack.damage() == 0 && let Ok(mut t) = THROWN.lock() {
+        t.insert(p.uuid, Instant::now());
+    }
+    let place = ItemPlace::PlayerHand { player: p.uuid, hand };
+    let _ = host.transaction(|host, tx| {
+        if place.stack(host).as_ref() != Some(&stack) {
+            return Err(());
+        }
+        place.edit(host, tx, |s| s.set_damage((stack.damage() + n).min(HOLDS))).then_some(()).ok_or(())
+    });
+}
+
+/// From the inventory tick: a knife comes back now and then.
+pub fn reload(host: &mut dyn ServerHost, slot: i32) {
+    let Some(player) = host.players().acting_player() else { return };
+    let place = ItemPlace::PlayerSlot { player: player.uuid(), slot };
+    let Some(stack) = place.stack(host) else { return };
+    if stack.item().id(host) != KNIVES || stack.damage() == 0 {
+        return;
+    }
+    let now = Instant::now();
+    {
+        let Ok(mut last) = THROWN.lock() else { return };
+        let at = last.entry(player.uuid()).or_insert(now);
+        if now.duration_since(*at) < RELOAD {
+            return;
+        }
+        *at = now;
+    }
+    let _ = host.transaction(|host, tx| {
+        place.edit(host, tx, |s| s.set_damage(stack.damage().saturating_sub(1))).then_some(()).ok_or(())
+    });
+}
+
+/// The way a knife at `pos`, going `way`, turns to fly out along the line `eye` looks.
+fn turned(pos: V3, way: V3, eye: V3, look: V3) -> V3 {
+    let to = eye + look * ((pos - eye).length() + 4.0) - pos;
+    if to.length() < 1e-6 {
+        return way;
+    }
+    let want = to.normalize();
+    let along = want.x * way.x + want.y * way.y + want.z * way.z;
+    let most = TURN.to_radians();
+    if along >= most.cos() {
+        return want;
+    }
+    let mut across = want - way * along;
+    if across.length() < 1e-6 {
+        across = if way.y.abs() < 0.9 { v3(0.0, 1.0, 0.0) - way * way.y } else { v3(1.0, 0.0, 0.0) - way * way.x };
+    }
+    (way * most.cos() + across.normalize() * most.sin()).normalize()
+}
+
+/// Before the shots of a level move: her guided knives turn to where she looks.
+pub fn guide(host: &dyn ServerHost, shots: &mut [Shot], dimension: &str) {
+    let Ok(guided) = GUIDED.lock() else { return };
+    if guided.is_empty() || !shots.iter().any(|s| guided.contains_key(&s.id)) {
+        return;
+    }
+    let casters = host.casters();
+    for s in shots {
+        let Some(owner) = guided.get(&s.id) else { continue };
+        let Some(p) = casters.iter().find(|p| p.entity_id as u32 == *owner && p.dimension == dimension) else { continue };
+        let speed = s.speed();
+        if speed < 1e-6 || s.count < 1 {
+            continue;
+        }
+        let way = s.motion * (1.0 / speed);
+        let eye = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0);
+        let new = turned(s.pos, way, eye, angle(p.yaw, p.pitch));
+        if (new - way).length() > 0.002 {
+            s.motion = new * speed;
+            s.angle = new;
+            s.dirty = true;
+        }
+    }
+}
+
+// ---- Time Stop ----
+
+pub const TIME_TAG: &str = "thkaguyamod.sakuya_time";
+const HELD_TAG: &str = "thkaguyamod.time_stopped";
+const STOP_TICKS: u64 = 5 * 20;
+const RECHARGE: u64 = 30 * 20;
+const REACH: f64 = 16.0;
+/// A level of experience (VEXP first, at double) and a food point.
+const TIME_TENTHS: u32 = 20;
+const TIME_LEVELS: f32 = 1.0;
+const TIME_HUNGER: i32 = 8;
+
+struct Stop {
+    entity: u32,
+    dimension: String,
+    until: u64,
+}
+
+#[derive(Default)]
+struct Time {
+    now: u64,
+    stops: HashMap<u128, Stop>,
+    ready: HashMap<u128, u64>,
+    /// Each mob held, and who holds it.
+    held: HashMap<u32, u128>,
+    /// Came back into the world still held by a time that is over.
+    lost: Vec<u32>,
+}
+
+static TIME: LazyLock<Mutex<Time>> = LazyLock::new(Default::default);
+
+fn let_go(host: &mut dyn ServerHost, id: u32) {
+    let Some(e) = host.entity(id) else { return };
+    if let Some(mob) = host.mob(e) {
+        let _ = mob.set_ai_paused(host, false);
+    }
+    let _ = e.remove_tag(host, HELD_TAG);
+}
+
+fn stop_time(host: &mut dyn ServerHost, p: &Caster) {
+    let left = TIME.lock().ok().and_then(|t| t.ready.get(&p.uuid).filter(|r| t.now < **r).map(|r| r - t.now));
+    if let Some(left) = left {
+        host.action_bar(p.uuid, Text::literal(format!("Recharging: {}s", left.div_ceil(20))));
+        return;
+    }
+    if !pay_levels(host, p, TIME_TENTHS, TIME_LEVELS) {
+        host.action_bar(p.uuid, Text::literal("Needs experience or VEXP"));
+        return;
+    }
+    if p.game_mode != 1 {
+        hunger(host, p, TIME_HUNGER);
+    }
+    if let Ok(mut t) = TIME.lock() {
+        let now = t.now;
+        t.ready.retain(|_, r| now < *r);
+        t.ready.insert(p.uuid, now + RECHARGE);
+        t.stops.insert(p.uuid, Stop { entity: p.entity_id as u32, dimension: p.dimension.clone(), until: now + STOP_TICKS });
+    }
+    sound(host, p, "minecraft:block.bell.use", 0.5);
+    host.action_bar(p.uuid, Text::literal("Time stops for 5s"));
+}
+
+/// Each server tick.
+pub fn tick(host: &mut dyn ServerHost) {
+    let now = {
+        let Ok(mut t) = TIME.lock() else { return };
+        t.now += 1;
+        t.now
+    };
+    let casters = host.casters();
+    for p in &casters {
+        let me = p.entity_id as u32;
+        if has_tag(host, me, TIME_TAG) {
+            if let Some(e) = host.entity(me) {
+                let _ = e.remove_tag(host, TIME_TAG);
+            }
+            stop_time(host, p);
+        }
+    }
+    let (done, stops) = {
+        let Ok(mut t) = TIME.lock() else { return };
+        let Time { stops, held, lost, .. } = &mut *t;
+        let mut done = std::mem::take(lost);
+        stops.retain(|id, s| {
+            now < s.until && casters.iter().any(|p| p.uuid == *id && p.entity_id as u32 == s.entity && p.dimension == s.dimension && p.health > 0.0)
+        });
+        held.retain(|mob, who| {
+            let on = stops.contains_key(who);
+            if !on {
+                done.push(*mob);
+            }
+            on
+        });
+        (done, stops.keys().copied().collect::<Vec<_>>())
+    };
+    for id in done {
+        let_go(host, id);
+    }
+    for who in stops {
+        let Some(p) = casters.iter().find(|p| p.uuid == who) else { continue };
+        if now % 2 == 0 {
+            for id in crate::items::around(host, p, REACH) {
+                if TIME.lock().is_ok_and(|t| t.held.contains_key(&id)) {
+                    continue;
+                }
+                let Some(e) = host.entity(id) else { continue };
+                let Some(mob) = host.mob(e) else { continue };
+                if mob.ai_paused(host) == Some(false) && mob.set_ai_paused(host, true).is_ok() {
+                    let _ = e.add_tag(host, HELD_TAG);
+                    if let Ok(mut t) = TIME.lock() {
+                        t.held.insert(id, who);
+                    }
+                }
+            }
+        }
+    }
+    let held: Vec<u32> = TIME.lock().map(|t| t.held.keys().copied().collect()).unwrap_or_default();
+    for id in held {
+        match host.entity(id) {
+            Some(e) => {
+                let _ = e.set_velocity(host, [0.0; 3]);
+            }
+            None => {
+                TIME.lock().ok().and_then(|mut t| t.held.remove(&id));
+            }
+        }
+    }
+}
+
+/// A mob joins the level: one still held from a time that is over is let go.
+pub fn joined(host: &dyn ServerHost, id: u32) {
+    let held = host.entity(id).and_then(|e| e.tags(host)).is_some_and(|t| t.iter().any(|t| t == HELD_TAG));
+    if held && let Ok(mut t) = TIME.lock() && !t.held.contains_key(&id) {
+        t.lost.push(id);
+    }
+}
+
+pub fn forget() {
+    if let Ok(mut t) = TIME.lock() {
+        *t = Time::default();
+    }
+    if let Ok(mut g) = GUIDED.lock() {
+        g.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_throws_what_it_has() {
+        assert_eq!(throws(0, 1), 1);
+        assert_eq!(throws(0, 4), 4);
+        assert_eq!(throws(6, 4), 2);
+        assert_eq!(throws(8, 1), 0);
+    }
+
+    fn fly(mut pos: V3, mut way: V3, look: V3, ticks: u32) -> (V3, V3) {
+        for _ in 0..ticks {
+            way = turned(pos, way, V3::ZERO, look);
+            assert!((way.length() - 1.0).abs() < 1e-6);
+            pos = pos + way * SPEED;
+        }
+        (pos, way)
+    }
+
+    #[test]
+    fn a_knife_goes_where_she_looks() {
+        let ahead = v3(0.0, 0.0, 1.0);
+        let (pos, way) = fly(v3(0.0, 0.0, 1.0), ahead, ahead, 10);
+        assert!(pos.x.abs() < 1e-6 && way.z > 0.999);
+        // She looks to the side, and then right behind her.
+        for look in [v3(1.0, 0.0, 0.0), v3(0.0, 0.0, -1.0), v3(0.0, 1.0, 0.0)] {
+            let (p, w) = fly(pos, way, look, 50);
+            let off = (p - look * p.length()).length();
+            assert!(off < 1.0, "{look:?}: {off} off her line");
+            assert!((w - look).length() < 0.2);
+        }
+    }
+
+    #[test]
+    fn it_turns_no_more_than_so_far_in_a_tick() {
+        let way = v3(0.0, 0.0, 1.0);
+        let new = turned(v3(0.0, 0.0, 10.0), way, V3::ZERO, v3(0.0, 0.0, -1.0));
+        let along = new.x * way.x + new.y * way.y + new.z * way.z;
+        assert!(along.acos().to_degrees() < TURN + 0.01);
+    }
+}

@@ -38,6 +38,8 @@ pub mod form {
     pub const OVAL: u8 = 16;
     pub const FAMILIAR: u8 = 17;
     pub const ARROW: u8 = 18;
+    /// Seija's: thin, and as long as a block.
+    pub const NEEDLE: u8 = 19;
     pub const PHANTOM: u8 = 26;
     pub const AMULET: u8 = 27;
     pub const KNIFE: u8 = 28;

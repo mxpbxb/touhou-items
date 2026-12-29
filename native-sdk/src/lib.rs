@@ -20,12 +20,20 @@ mod gen_test;
 #[allow(non_camel_case_types, non_snake_case, unused)]
 mod gen_cards;
 mod gun;
+pub mod nue;
+mod meiling;
+mod murasa;
+mod props;
+mod yuyuko;
+mod sakuya;
+mod junko;
 mod pearl;
 mod items;
 mod pattern;
 mod rt;
 mod sdk;
 mod seiga;
+pub mod seija;
 mod cirno;
 mod signature;
 mod tome;
@@ -91,15 +99,19 @@ struct Cast {
     target_point: V3,
     card_pos: V3,
     card_yaw: f32,
-    /// Cast from Patchouli's Grimoire: its shots hit at [`tome::CARD_WEAK`].
-    weak: bool,
+    /// How hard its shots hit: [`tome::CARD_WEAK`] from Patchouli's Grimoire, more charged by Junko.
+    power: f32,
 }
 
-/// Entities casting a weakened card now.
-static WEAK_CASTERS: LazyLock<Mutex<std::collections::HashSet<u32>>> = LazyLock::new(Default::default);
+/// Entities casting a weakened or charged card now, and its power.
+static CARD_POWER: LazyLock<Mutex<HashMap<u32, f32>>> = LazyLock::new(Default::default);
 
-fn card_weak(s: &Shot) -> f32 {
-    if s.card && WEAK_CASTERS.lock().is_ok_and(|w| w.contains(&s.owner)) { tome::CARD_WEAK } else { 1.0 }
+fn card_power(s: &Shot) -> f32 {
+    let bloom = yuyuko::bloom(s.owner);
+    if !s.card {
+        return bloom;
+    }
+    CARD_POWER.lock().ok().and_then(|w| w.get(&s.owner).copied()).unwrap_or(1.0) * bloom
 }
 
 struct Server {
@@ -213,9 +225,9 @@ pub(crate) fn tome_cast(host: &mut dyn ServerHost, player: &Caster, info: &'stat
         target_point,
         card_pos: card_position(&user),
         card_yaw: user.yaw,
-        weak: true,
+        power: tome::CARD_WEAK,
     });
-    WEAK_CASTERS.lock().ok().map(|mut w| w.insert(player.entity_id as u32));
+    CARD_POWER.lock().ok().map(|mut w| w.insert(player.entity_id as u32, tome::CARD_WEAK));
     true
 }
 
@@ -507,6 +519,7 @@ impl Server {
         reach_further(host, &mut shots);
         let seed = u64::from(self.rng.int(u32::MAX)) << 32 | u64::from(self.rng.int(u32::MAX));
         let mut w = World::new(host, dimension, shots, self.next_id);
+        sakuya::guide(&*w.host, &mut w.shots, dimension);
 
         // Each shot moves, its card's script steering it where it has one; set lasers follow.
         let moving = w.shots.len();
@@ -588,7 +601,7 @@ impl Server {
                     w.host.hurt_in(
                         dimension,
                         *id,
-                        s.damage_for(s.by_player, difficulty) * card_weak(&s),
+                        s.damage_for(s.by_player, difficulty) * card_power(&s),
                         enchants::hit_kind(s.ender, kind),
                         Some(s.owner),
                     );
@@ -606,7 +619,7 @@ impl Server {
                 };
                 for (id, kind, b) in &bodies {
                     if *id == s.owner
-                        || (passive(kind) && !gun::hits_anything(s.id))
+                        || (passive(kind) && !gun::hits_anything(s.id) && !nue::is_seed(s.id))
                         || ray_box(
                             s.prev,
                             dir,
@@ -639,7 +652,7 @@ impl Server {
                         }
                         false
                     };
-                    let damage = seiga::on_hit(s.id, s.owner, *id, kind, s.damage_for(s.by_player, difficulty)) * card_weak(&s);
+                    let damage = seiga::on_hit(s.id, s.owner, *id, kind, s.damage_for(s.by_player, difficulty)) * card_power(&s);
                     if cirno::freezes(s.id)
                         && let Some(e) = w.host.entity(*id)
                     {
@@ -648,13 +661,18 @@ impl Server {
                             l.add_effect(w.host, &mod_api::ActiveEffect::new(key, cirno::FREEZE_TICKS, 9, false, true, true));
                         }
                     }
-                    w.host.hurt_in(
-                        dimension,
-                        *id,
-                        damage,
-                        enchants::hit_kind(s.ender, kind),
-                        Some(s.owner),
-                    );
+                    seija::hit(w.host, s.id, *id);
+                    nue::hit(w.host, s.id, s.owner, *id, kind, dimension);
+                    // Her seeds only fool an animal.
+                    if !(passive(kind) && nue::is_seed(s.id)) {
+                        w.host.hurt_in(
+                            dimension,
+                            *id,
+                            damage,
+                            enchants::hit_kind(s.ender, kind),
+                            Some(s.owner),
+                        );
+                    }
                     if !keep {
                         w.shots[i].dead = true;
                     }
@@ -695,6 +713,9 @@ impl Server {
                 w.shots[i].dead = true;
             }
         }
+
+        // What went past a stealing Junko without hitting anything is hers.
+        junko::steal(&mut w.shots[..moving], dimension);
 
         // The casts of this level fire.
         let mut casts = std::mem::take(&mut self.casts);
@@ -792,8 +813,8 @@ impl Server {
         });
         casts.append(&mut self.casts);
         self.casts = casts;
-        if let Ok(mut weak) = WEAK_CASTERS.lock() {
-            *weak = self.casts.iter().filter(|c| c.weak).map(|c| c.user_entity).collect();
+        if let Ok(mut power) = CARD_POWER.lock() {
+            *power = self.casts.iter().filter(|c| c.power != 1.0).map(|c| (c.user_entity, c.power)).collect();
         }
 
         rt::tick_helpers(&mut w, seed);
@@ -1057,6 +1078,113 @@ fn draw_laser(
     }
 }
 
+/// The card `item` casts: its name, the levels it needs, how long it runs and its script.
+fn script_of(item: &str) -> Option<(&'static str, i32, i32, Script)> {
+    if let Some(card) = Card::by_item(item) {
+        let info = card.info();
+        return Some((info.name, info.need_level, info.end, Script::Hand(card, [0.0; 2])));
+    }
+    let name = item.strip_prefix("thkaguyamod:")?;
+    let name = name.strip_suffix(LIMITED).unwrap_or(name);
+    gen_info::GEN.iter().find(|g| g.item == name).map(|g| (g.name, g.need, g.end, Script::Gen(g, None)))
+}
+
+/// `player` casts the spell card `stack` in their `hand` at whatever living thing is in sight, if
+/// they can pay; its shots hit `power` times as hard.
+pub(crate) fn declare(
+    host: &mut dyn ServerHost,
+    player: &Caster,
+    hand: mod_api::Hand,
+    stack: &mod_api::ItemStack,
+    power: f32,
+) -> InteractionResult {
+    let item = stack.item().id(host);
+    let limited = item.strip_prefix("thkaguyamod:").and_then(|i| i.strip_suffix(LIMITED));
+    let Some((name, need_level, end, script)) = script_of(&item) else {
+        return InteractionResult::Consume;
+    };
+    let Ok(mut server) = SERVER.lock() else {
+        return InteractionResult::Consume;
+    };
+    if server.casts.iter().any(|c| c.user == player.uuid) {
+        host.action_bar(
+            player.uuid,
+            Text::literal("A spell card is already declared"),
+        );
+        return InteractionResult::Consume;
+    }
+    let creative = player.game_mode == 1;
+    // With nothing in sight it fires all the same, where its user looks.
+    let (target, target_point) = match find_target(host, player) {
+        Some((t, at)) => (Some(t), at),
+        None => (None, ahead(&actor(player))),
+    };
+    let form = if creative { None } else { vexp::form_pay(host, player.uuid) };
+    if form == Some(false) {
+        host.action_bar(
+            player.uuid,
+            Text::literal(format!("{name} needs {} PE", vexp::FORM_PE)),
+        );
+        return InteractionResult::Consume;
+    }
+    if !creative && form.is_none() {
+        // Kappa Tech's Virtual Experience goes first, and experience pays what it lacks.
+        let virtual_levels = vexp::levels(host, player.uuid).min(need_level);
+        if player.xp_level < need_level - virtual_levels {
+            host.action_bar(
+                player.uuid,
+                Text::literal(format!("{name} needs {need_level} levels")),
+            );
+            return InteractionResult::Consume;
+        }
+        let paid = if virtual_levels > 0 && vexp::take(host, player.uuid, virtual_levels) {
+            virtual_levels
+        } else {
+            0
+        };
+        let level = (player.xp_level - (need_level - paid)).max(0);
+        let progress = player.xp_progress;
+        if let Some(p) = host.player(player.uuid) {
+            p.set_experience_levels(host, level);
+            let points =
+                (progress * p.xp_needed_for_next_level(host).unwrap_or(1) as f32) as i32;
+            p.set_experience_points(host, points);
+        }
+    }
+    let user = actor(player);
+    server.casts.push(Cast {
+        script,
+        user: player.uuid,
+        user_entity: player.entity_id as u32,
+        dimension: player.dimension.clone(),
+        time: 0,
+        level: 2,
+        end,
+        target,
+        last_target: None,
+        target_point,
+        card_pos: card_position(&user),
+        card_yaw: user.yaw,
+        power,
+    });
+    drop(server);
+    host.action_bar(player.uuid, Text::literal(name));
+    if let Some(l) = host.level(&player.dimension) {
+        l.play_sound(
+            host,
+            "minecraft:entity.illusioner.cast_spell",
+            player.position,
+            mod_api::SoundSource::Players,
+            1.0,
+            1.0,
+        );
+    }
+    if limited.is_some() && !creative {
+        wear(host, player, hand, stack);
+    }
+    InteractionResult::SuccessServer
+}
+
 struct TouhouItem;
 
 impl ItemPart for TouhouItem {
@@ -1067,6 +1195,7 @@ impl ItemPart for TouhouItem {
             Some(HookId::ReleaseUsing),
             Some(HookId::InventoryTick),
             Some(HookId::Tooltip),
+            Some(HookId::OnEntitySwing),
         ]
     }
     /// A spell card, used: cast it at whatever living thing is in sight, if its user can pay.
@@ -1079,112 +1208,33 @@ impl ItemPart for TouhouItem {
             return None;
         };
         let item = event.stack.item().id(host);
-        let limited = item
-            .strip_prefix("thkaguyamod:")
-            .and_then(|i| i.strip_suffix(LIMITED));
-        let translated = item
-            .strip_prefix("thkaguyamod:")
-            .map(|i| i.strip_suffix(LIMITED).unwrap_or(i))
-            .and_then(|i| gen_info::GEN.iter().find(|g| g.item == i));
-        let (name, need_level, end, script) = match (Card::by_item(&item), translated) {
-            (Some(card), _) => {
-                let info = card.info();
-                (
-                    info.name,
-                    info.need_level,
-                    info.end,
-                    Script::Hand(card, [0.0; 2]),
-                )
-            }
-            (None, Some(g)) => (g.name, g.need, g.end, Script::Gen(g, None)),
-            (None, None) => {
-                return matches!(items::use_item(host, &item), Flow::Cancel)
-                    .then_some(InteractionResult::Consume);
-            }
-        };
-        let Some(player) = host.acting_caster() else {
-            return None;
-        };
-        let Ok(mut server) = SERVER.lock() else {
-            return None;
-        };
-        if server.casts.iter().any(|c| c.user == player.uuid) {
-            host.action_bar(
-                player.uuid,
-                Text::literal("A spell card is already declared"),
-            );
+        if script_of(&item).is_none() {
+            return matches!(items::use_item(host, &item), Flow::Cancel).then_some(InteractionResult::Consume);
+        }
+        let player = host.acting_caster()?;
+        let declared = SERVER.lock().ok()?.casts.iter().any(|c| c.user == player.uuid);
+        if !declared && junko::is(host, &player) {
+            junko::hold(&player, event.hand, &item);
             return Some(InteractionResult::Consume);
         }
-        let creative = player.game_mode == 1;
-        // With nothing in sight it fires all the same, where its user looks.
-        let (target, target_point) = match find_target(host, &player) {
-            Some((t, at)) => (Some(t), at),
-            None => (None, ahead(&actor(&player))),
-        };
-        let form = if creative { None } else { vexp::form_pay(host, player.uuid) };
-        if form == Some(false) {
-            host.action_bar(
-                player.uuid,
-                Text::literal(format!("{name} needs {} PE", vexp::FORM_PE)),
-            );
-            return Some(InteractionResult::Consume);
-        }
-        if !creative && form.is_none() {
-            // Kappa Tech's Virtual Experience goes first, and experience pays what it lacks.
-            let virtual_levels = vexp::levels(host, player.uuid).min(need_level);
-            if player.xp_level < need_level - virtual_levels {
-                host.action_bar(
-                    player.uuid,
-                    Text::literal(format!("{name} needs {need_level} levels")),
-                );
-                return Some(InteractionResult::Consume);
-            }
-            let paid = if virtual_levels > 0 && vexp::take(host, player.uuid, virtual_levels) {
-                virtual_levels
+        Some(declare(host, &player, event.hand, event.stack, 1.0))
+    }
+
+    /// The attack key throws Sakuya's knives in a spread, and Murasa's anchor.
+    fn on_entity_swing(&self, host: HostSide<'_>, event: &mut mod_api::OnEntitySwingEvent<'_>) -> Flow {
+        if let HostSide::Server(host) = host
+            && event.hand == mod_api::Hand::Main
+            && let item = event.stack.item().id(host)
+            && (item == sakuya::KNIVES || item == murasa::ANCHOR)
+            && let Some(p) = host.casters().into_iter().find(|p| Some(p.entity_id) == event.entity)
+        {
+            if item == murasa::ANCHOR {
+                murasa::swing(host, &p);
             } else {
-                0
-            };
-            let level = (player.xp_level - (need_level - paid)).max(0);
-            let progress = player.xp_progress;
-            if let Some(p) = host.player(player.uuid) {
-                p.set_experience_levels(host, level);
-                let points =
-                    (progress * p.xp_needed_for_next_level(host).unwrap_or(1) as f32) as i32;
-                p.set_experience_points(host, points);
+                sakuya::throw(host, &p, true);
             }
         }
-        let user = actor(&player);
-        server.casts.push(Cast {
-            script,
-            user: player.uuid,
-            user_entity: player.entity_id as u32,
-            dimension: player.dimension.clone(),
-            time: 0,
-            level: 2,
-            end,
-            target,
-            last_target: None,
-            target_point,
-            card_pos: card_position(&user),
-            card_yaw: user.yaw,
-            weak: false,
-        });
-        drop(server);
-        host.action_bar(player.uuid, Text::literal(name));
-        if let Some(l) = host.level(&player.dimension) {
-            l.play_sound(
-                host,
-                "minecraft:entity.illusioner.cast_spell",
-                player.position,
-                mod_api::SoundSource::Players,
-                1.0,
-                1.0,
-            );
-        }
-        if limited.is_some() && !creative {
-            wear(host, &player, event.hand, event.stack);
-        }
-        Some(InteractionResult::SuccessServer)
+        Flow::Continue
     }
 
     fn hurt_enemy(&self, host: &mut dyn ServerHost, event: &mut HurtEnemyEvent<'_>) {
@@ -1212,6 +1262,51 @@ impl ItemPart for TouhouItem {
         if let Some(line) = torch::tooltip_for(&event.stack.item().id(host)) {
             event.lines.push((Text::literal(line), 0xFFAAAAAA));
         }
+        let lines: &[&str] = match event.stack.item().id(host).as_str() {
+            murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
+            yuyuko::FAN => {
+                event.lines.push((Text::literal(format!("Petals: {} of {}", yuyuko::petals(event.stack), yuyuko::HOLDS)), 0xFFFF_9EC8));
+                &["Sneak and use: charge it with VEXP or levels", "Far stronger near Yuyuko's cherry tree"]
+            }
+            _ => &[],
+        };
+        event.lines.extend(lines.iter().map(|l| (Text::literal(*l), 0xFFAA_AAAA)));
+    }
+}
+
+/// The server's word of what Seija turned over.
+struct TurnedOver;
+
+impl mod_api::IPayloadHandler for TurnedOver {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            seija::receive(&bytes.0);
+        }
+        Ok(())
+    }
+}
+
+/// The server's word that Nue fooled this player's eyes.
+struct FooledEyes;
+
+impl mod_api::IPayloadHandler for FooledEyes {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            nue::receive(&bytes.0);
+        }
+        Ok(())
+    }
+}
+
+/// The server's word of the anchors and trees to draw.
+struct Props;
+
+impl mod_api::IPayloadHandler for Props {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            props::receive(&bytes.0);
+        }
+        Ok(())
     }
 }
 
@@ -1248,12 +1343,31 @@ impl Hooks for Mod {
         }
     }
 
+    fn standalone_models(&self, _: &RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
+        event.models.extend(props::MODELS.map(str::to_owned));
+    }
+
+    fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut mod_api::ModelBakingCompletedEvent) {
+        props::baked(host);
+    }
+
+    fn add_section_geometry(&self, _: &RegistrationContext, event: &mut mod_api::AddSectionGeometryEvent<'_>) {
+        event.renderers.register(std::sync::Arc::new(nue::Illusion));
+    }
+
     fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
         r.payload_handlers()
             .registrar("1")
             .optional()
-            .play_to_client(mod_api::PayloadId(eye::WEARERS_PAYLOAD.into()), Some(std::sync::Arc::new(EyeWearers)));
+            .play_to_client(mod_api::PayloadId(eye::WEARERS_PAYLOAD.into()), Some(std::sync::Arc::new(EyeWearers)))
+            .play_to_client(mod_api::PayloadId(seija::PAYLOAD.into()), Some(std::sync::Arc::new(TurnedOver)))
+            .play_to_client(mod_api::PayloadId(nue::PAYLOAD.into()), Some(std::sync::Arc::new(FooledEyes)))
+            .play_to_client(mod_api::PayloadId(props::PAYLOAD.into()), Some(std::sync::Arc::new(Props)));
+        let unseen = r.block_key("minecraft:structure_void");
+        r.block_part(unseen, nue::Unseen);
         combo::register(r);
+        meiling::register(r);
+        yuyuko::register(r);
         for &id in sdk::ITEMS {
             let key = r.item_key(id);
             r.item_part(key, TouhouItem);
@@ -1327,7 +1441,9 @@ impl Hooks for Mod {
         }
     }
 
-    fn client_tick_post(&self, _host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+    fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        nue::client_tick(host);
+        props::client_tick(host);
         if let Ok(mut shots) = CLIENT.lock() {
             shots.retain(|_, s| s.step());
         }
@@ -1338,6 +1454,8 @@ impl Hooks for Mod {
         _host: &mut dyn ClientHost,
         _event: &mut ClientLevelUnloadEvent<'_>,
     ) {
+        nue::clear();
+        props::clear();
         if let Ok(mut shots) = CLIENT.lock() {
             shots.clear();
         }
@@ -1348,6 +1466,7 @@ impl Hooks for Mod {
         host: &dyn ClientHost,
         event: &mut SubmitCustomGeometryEvent<'_>,
     ) {
+        props::draw(host, event.draw, event.view.partial_tick);
         let Ok(shots) = CLIENT.lock() else { return };
         if shots.is_empty() {
             return;
@@ -1363,6 +1482,14 @@ impl Hooks for Mod {
         );
         for s in shots.values() {
             if s.laser == laser::NONE {
+                if s.form == form::NEEDLE && s.count >= 0 {
+                    let mut thin = s.clone();
+                    let half = rt::jnorm(s.angle) * 0.5;
+                    (thin.prev, thin.pos, thin.length) = (s.prev - half, s.pos - half, 1.0);
+                    (thin.size, thin.form) = (0.06, 0);
+                    draw_laser(host, event.draw, event.view.partial_tick, &thin, forward);
+                    continue;
+                }
                 draw_shot(host, event.draw, event.view.partial_tick, s, right, up);
             } else {
                 draw_laser(host, event.draw, event.view.partial_tick, s, forward);
@@ -1383,6 +1510,17 @@ impl Hooks for Mod {
         seiga::tick(host);
         cirno::tick(host);
         signature::tick(host);
+        if matches!(event.phase, mod_api::ServerTickPhase::ServerTickEnd { world_running: true }) {
+            junko::tick(host);
+            seija::tick(host);
+            nue::tick(host);
+            sakuya::tick(host);
+            meiling::tick(host);
+            let mut drawn = Vec::new();
+            murasa::tick(host, &mut drawn);
+            yuyuko::tick(host, &mut drawn);
+            props::tell(host, &drawn);
+        }
         tome::tick(host);
     }
 
@@ -1407,18 +1545,29 @@ impl Hooks for Mod {
                 combo::Hit::Held => return Flow::Cancel,
             }
         }
+        meiling::punched(event);
+        let amount = event.container.new_damage();
+        event.container.set_new_damage(seija::harm(event.entity as u32, event.source.damage_type, amount));
         Flow::Continue
     }
 
     /// A Closed 3rd Eye's wearer has no name tag (`eye`).
     fn render_name_tag(&self, _: &dyn ClientHost, event: &mut mod_api::RenderNameTagEvent<'_>) {
-        if eye::untagged(event.entity_id) {
+        // What is turned over goes by another name while it is drawn.
+        if eye::untagged(event.entity_id) || seija::over(event.entity_id) {
             event.visible = false;
         }
     }
 
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut mod_api::ServerStoppedEvent) {
         eye::forget();
+        seija::forget();
+        nue::forget();
+        sakuya::forget();
+        meiling::forget();
+        murasa::forget();
+        yuyuko::forget();
+        props::forget();
         torch::clear();
     }
 
@@ -1432,6 +1581,7 @@ impl Hooks for Mod {
         host: &mut dyn ServerHost,
         event: &mut EntityJoinLevelEvent<'_>,
     ) -> Flow {
+        sakuya::joined(host, event.entity as u32);
         torch::entity_join_level(host, event)
     }
 

@@ -54,8 +54,9 @@ pub fn tenth_buys() -> f32 {
     0.1 / VEXP_RATE
 }
 
-fn pay(host: &mut dyn ServerHost, p: &Caster) -> bool {
-    let owed = OWED.lock().ok().and_then(|o| o.get(&p.uuid).copied()).unwrap_or(0.0) + SHOT_LEVELS;
+/// Takes `levels` of experience, or VEXP at double, a tenth at a time as they add up.
+pub fn pay(host: &mut dyn ServerHost, p: &Caster, levels: f32) -> bool {
+    let owed = OWED.lock().ok().and_then(|o| o.get(&p.uuid).copied()).unwrap_or(0.0) + levels;
     if owed < tenth_buys() {
         OWED.lock().ok().map(|mut o| o.insert(p.uuid, owed));
         return true;
@@ -130,7 +131,7 @@ pub fn fire(host: &mut dyn ServerHost, p: &Caster, from: V3, look: V3, me: u32) 
     if !cooled(p.uuid, "reisen_gun", wait) {
         return;
     }
-    if p.game_mode != 1 && !pay(host, p) {
+    if p.game_mode != 1 && !pay(host, p, SHOT_LEVELS) {
         if cooled(p.uuid, "reisen_gun_xp", Duration::from_secs(2)) {
             host.action_bar(p.uuid, Text::literal("Needs experience or VEXP"));
         }

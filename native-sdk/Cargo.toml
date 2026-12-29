@@ -1,6 +1,6 @@
 [package]
 name = "mod-thkaguyamod_native"
-version = "0.14.23"
+version = "0.14.25"
 edition = "2024"
 publish = false
 

@@ -80,11 +80,11 @@ pub(crate) fn tick(host: &mut dyn ServerHost) {
 /// What each player was last told of who wears one.
 static SENT: LazyLock<Mutex<std::collections::HashMap<u128, Vec<u8>>>> = LazyLock::new(Mutex::default);
 
-fn encode_ids(ids: &[u32]) -> Vec<u8> {
+pub(crate) fn encode_ids(ids: &[u32]) -> Vec<u8> {
     ids.iter().map(|id| format!("{id}\n")).collect::<String>().into_bytes()
 }
 
-fn decode_ids(bytes: &[u8]) -> Option<HashSet<u32>> {
+pub(crate) fn decode_ids(bytes: &[u8]) -> Option<HashSet<u32>> {
     std::str::from_utf8(bytes).ok()?.lines().take(4096).map(|l| l.parse().ok()).collect()
 }
 

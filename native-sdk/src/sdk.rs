@@ -332,6 +332,8 @@ pub(crate) const ITEMS: &[&str] = &[
     "thkaguyamod:silver_knife_green",
     "thkaguyamod:silver_knife_red",
     "thkaguyamod:silver_knife_white",
+    "thkaguyamod:throwing_knives",
+    "thkaguyamod:murasa_anchor",
     "thkaguyamod:small_power_item",
     "thkaguyamod:small_shot",
     "thkaguyamod:small_star_shot",

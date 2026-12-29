@@ -60,7 +60,7 @@ fn mob_effect(host: &mut dyn ServerHost, target: u32, id: &str, amplifier: i8, d
 
 /// The living things within `reach` of the player other than them, their dolls and other players:
 /// what a bomb or a stopped clock takes in.
-fn around(host: &mut dyn ServerHost, p: &Caster, reach: f64) -> Vec<u32> {
+pub(crate) fn around(host: &mut dyn ServerHost, p: &Caster, reach: f64) -> Vec<u32> {
     let me = p.entity_id as u32;
     let at = V3::from_array(p.position);
     bodies(host, &p.dimension)
@@ -361,6 +361,16 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
             }
             Flow::Cancel
         }
+        // Nue's trident: a shot from each point.
+        "nue_trident" => {
+            crate::nue::trident(host, &p, from, look, me);
+            Flow::Cancel
+        }
+        // Sakuya's knives: one that flies where she looks. The attack key throws four (`sakuya`).
+        "throwing_knives" => {
+            crate::sakuya::throw(host, &p, false);
+            Flow::Cancel
+        }
         // Reisen's gun: quick bullets in a line, straight where she looks. Only Reisen fires it.
         "reisen_gun" => {
             crate::gun::fire(host, &p, from, look, me);
@@ -493,26 +503,12 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
         }
         // A fan of ghostly butterflies.
         "yuyuko_fan" => {
-            if cooled(p.uuid, "yuyuko", Duration::from_millis(1000)) {
-                fire_now(&p.dimension, me, |f| {
-                    f.wide(
-                        from,
-                        look,
-                        0.0,
-                        9999,
-                        0.5,
-                        0.9,
-                        0.02,
-                        V3::ZERO,
-                        shot(form::BUTTERFLY, color::PURPLE, 0, 60, 0),
-                        7,
-                        70.0,
-                        0.3,
-                        0.0,
-                    );
-                });
-                sound(host, &p, "minecraft:entity.allay.item_thrown", 0.7);
-            }
+            crate::yuyuko::fan(host, &p, from, look, me);
+            Flow::Cancel
+        }
+        // Murasa's anchor: use pulls her to it. The attack key throws it (`murasa`).
+        "murasa_anchor" => {
+            crate::murasa::rappel(host, &p);
             Flow::Cancel
         }
         // Squirts of water.
@@ -649,6 +645,17 @@ pub fn release(host: &mut dyn ServerHost, item: &str, entity: Option<i32>, time_
         .and_then(|id| host.casters().into_iter().find(|p| p.entity_id == id))
         .or_else(|| host.acting_caster());
     let _enchants = server.as_ref().map(|p| crate::enchants::scope(host, p, item));
+    // Junko charges danmaku further than anyone.
+    let full = match name {
+        "tengu_fan" => 24,
+        "bloodthirsty_yin_yang_orb" => 30,
+        "hourai_jeweled_branch" => 40,
+        _ => 60,
+    };
+    let _charge = server
+        .as_ref()
+        .filter(|p| crate::junko::is(host, p))
+        .map(|_| crate::enchants::empower(1.0 + crate::junko::CHARGE_BONUS * held.min(full) as f32 / full as f32));
     let look = server
         .as_ref()
         .map_or(v3(0.0, 0.0, 1.0), |p| actor(p).look());
@@ -772,10 +779,11 @@ pub fn eaten(host: &mut dyn ServerHost, item: &str, uuid: u128) {
     }
 }
 
-/// A tick of a carried stack: the Onbashira and the Mochi Hammer weigh down whoever holds them;
+/// A tick of a carried stack: the Onbashira, the Mochi Hammer and Murasa's anchor weigh down whoever holds them;
 /// Yuuka's Parasol lets them float down.
 pub fn carried(host: &mut dyn ServerHost, slot: i32, selected: bool) {
     crate::gun::recharge(host, slot);
+    crate::sakuya::reload(host, slot);
     if !selected {
         return;
     }
@@ -790,11 +798,11 @@ pub fn carried(host: &mut dyn ServerHost, slot: i32, selected: bool) {
     .map(|s| s.item().id(host)) else {
         return;
     };
-    if item == crate::gun::GUN {
+    if item == crate::gun::GUN || item == crate::sakuya::KNIVES {
         return;
     }
     let what = match short(&item) {
-        Some("onbashira" | "mochi_hammer") => "minecraft:slowness",
+        Some("onbashira" | "mochi_hammer" | "murasa_anchor") => "minecraft:slowness",
         Some("yuuka_parasol") => "minecraft:slow_falling",
         _ => return,
     };

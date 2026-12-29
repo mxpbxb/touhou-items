@@ -1,9 +1,13 @@
-//! Yukari's, Remilia's, Flandre's and Letty's own danmaku spells (Lunatic's Magic page asks for one with its
+//! Yukari's, Remilia's, Flandre's, Letty's, Seija's, Nue's, Murasa's and Yuyuko's own danmaku spells (Lunatic's Magic page asks for one with its
 //! tag), after spells of theirs that no spell card here has:
 //! - Yukari's Barrier "Quadruple Barrier": four squares of talismans, one in another, spread from her.
 //! - Remilia's Scarlet Sign "Scarlet Meister": a wide sweep of great red shots, each trailing small ones.
 //! - Flandre's Taboo "Cranberry Trap": two rings around what she looks at close in on it.
 //! - Letty's "Winter Sign": rings of ice burst out all around her, and freeze as Cirno's do.
+//! - Seija's "Reverse Needle": three volleys of needles, that turn what they hit over (`seija`).
+//! - Nue's "Seeds of the Unidentified": red, green and blue seeds that fool what they hit (`nue`).
+//! - Murasa's "Tsunami": three walls of water, one behind another, that sweep on ahead of her.
+//! - Yuyuko's "Resurrection Butterfly": rings of butterflies that open around her like petals.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -21,7 +25,11 @@ pub const BARRIER_TAG: &str = "thkaguyamod.yukari_fire";
 pub const MEISTER_TAG: &str = "thkaguyamod.remilia_fire";
 pub const TRAP_TAG: &str = "thkaguyamod.flandre_fire";
 pub const WINTER_TAG: &str = "thkaguyamod.letty_fire";
-const TAGS: [&str; 4] = [BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG];
+pub const NEEDLE_TAG: &str = "thkaguyamod.seija_fire";
+pub const SEED_TAG: &str = "thkaguyamod.nue_fire";
+pub const WAVE_TAG: &str = "thkaguyamod.murasa_fire";
+pub const BUTTERFLY_TAG: &str = "thkaguyamod.yuyuko_fire";
+const TAGS: [&str; 8] = [BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
 
 /// A cast costs a level of experience (VEXP first, at double) and a food point.
 const TENTHS: u32 = 20;
@@ -37,6 +45,10 @@ const TRAP_DAMAGE: f32 = 4.0;
 const TRAP_AT: f64 = 8.0;
 const TRAP_RADIUS: f64 = 5.0;
 const WINTER_DAMAGE: f32 = 3.0;
+const NEEDLE_DAMAGE: f32 = 3.0;
+const SEED_DAMAGE: f32 = 3.0;
+const WAVE_DAMAGE: f32 = 4.0;
+const BUTTERFLY_DAMAGE: f32 = 4.0;
 
 /// Ticks so far, and when each player's is ready again.
 static NOW: Mutex<u64> = Mutex::new(0);
@@ -108,6 +120,63 @@ fn winter(f: &mut Fire<'_>, at: V3, boost: f32) {
     }
 }
 
+/// Three volleys of needles where she looks, five side by side.
+fn needles(f: &mut Fire<'_>, from: V3, yaw: f32, pitch: f32, boost: f32) {
+    for volley in 0..3 {
+        for i in -2..=2 {
+            let way = angle(yaw + 5.0 * i as f32, pitch);
+            let delay = 5 * volley;
+            let d = shot_full(form::NEEDLE, color::RED, 0.3, NEEDLE_DAMAGE * boost, delay, delay + 40, 0);
+            f.shot(from, way, 0.0, 1.8, 1.8, 0.0, V3::ZERO, d);
+        }
+    }
+}
+
+/// Three waves of seeds, each a loose fan of three colours, each wave between the last one's.
+fn seeds(f: &mut Fire<'_>, from: V3, yaw: f32, pitch: f32, boost: f32) {
+    let colors = [color::RED, color::GREEN, color::BLUE];
+    for wave in 0..3 {
+        for i in -2..=2_i32 {
+            let aside = 9.0 * i as f32 + 3.0 * (wave - 1) as f32;
+            let tint = colors[(i + 2 + wave) as usize % 3];
+            let delay = 6 * wave;
+            let d = shot_full(form::MEDIUM, tint, 0.4, SEED_DAMAGE * boost, delay, delay + 50, 0);
+            f.shot(from, angle(yaw + aside, pitch), 0.0, 0.8, 1.2, 0.02, V3::ZERO, d);
+        }
+    }
+}
+
+/// Three walls eleven wide and three high; the higher the water the faster, so each curls over.
+fn tsunami(f: &mut Fire<'_>, feet: V3, yaw: f32, boost: f32) {
+    let ahead = angle(yaw, 0.0);
+    let side = angle(yaw + 90.0, 0.0);
+    for wave in 0..3 {
+        for i in -5..=5_i32 {
+            for high in 0..3 {
+                let from = feet + ahead * 0.8 + side * (0.9 * f64::from(i)) + v3(0.0, 0.4 + 0.8 * f64::from(high), 0.0);
+                let speed = 0.6 + 0.06 * f64::from(high);
+                let tint = if high == 2 { color::AQUA } else { color::BLUE };
+                let delay = 10 * wave;
+                let d = shot_full(form::PEARL, tint, 0.6, WAVE_DAMAGE * boost, delay, delay + 45, 0);
+                f.shot(from, ahead, 0.0, speed, speed + 0.3, 0.02, V3::ZERO, d);
+            }
+        }
+    }
+}
+
+/// Five rings of twelve, each turned between the last and tipped another way.
+fn butterflies(f: &mut Fire<'_>, at: V3, yaw: f32, boost: f32) {
+    for (ring, pitch) in [0.0_f32, -18.0, 8.0, -36.0, 0.0].into_iter().enumerate() {
+        for i in 0..12 {
+            let out = angle(yaw + 30.0 * i as f32 + 15.0 * (ring % 2) as f32, pitch);
+            let delay = 6 * ring as i32;
+            let tint = if (i + ring) % 2 == 0 { color::PURPLE } else { color::RED };
+            let d = shot_full(form::BUTTERFLY, tint, 0.5, BUTTERFLY_DAMAGE * boost, delay, delay + 50, 0);
+            f.shot(at + out * 0.8, out, 0.0, 0.25, 0.7, 0.015, V3::ZERO, d);
+        }
+    }
+}
+
 fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
     let me = p.entity_id as u32;
     if let Some(ready) = READY.lock().ok().and_then(|r| r.get(&p.uuid).copied()).filter(|r| now < *r) {
@@ -142,6 +211,23 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
             let middle = feet + v3(0.0, f64::from(p.eye_height) * 0.6, 0.0);
             crate::cirno::chill(crate::fire_now(&p.dimension, me, |f| winter(f, middle, boost)));
             ("minecraft:block.glass.break", 0.8)
+        }
+        NEEDLE_TAG => {
+            crate::seija::needles(crate::fire_now(&p.dimension, me, |f| needles(f, eye + look * 0.8, p.yaw, p.pitch, boost)));
+            ("minecraft:entity.arrow.shoot", 1.6)
+        }
+        SEED_TAG => {
+            crate::nue::seeds(crate::fire_now(&p.dimension, me, |f| seeds(f, eye + look * 0.8, p.yaw, p.pitch, boost)));
+            ("minecraft:entity.illusioner.prepare_mirror", 1.2)
+        }
+        WAVE_TAG => {
+            crate::fire_now(&p.dimension, me, |f| tsunami(f, feet, p.yaw, boost));
+            ("minecraft:entity.player.splash.high_speed", 0.6)
+        }
+        BUTTERFLY_TAG => {
+            let middle = feet + v3(0.0, f64::from(p.eye_height) * 0.6, 0.0);
+            crate::fire_now(&p.dimension, me, |f| butterflies(f, middle, p.yaw, boost));
+            ("minecraft:entity.allay.item_thrown", 0.5)
         }
         _ => {
             let at = crate::find_target(host, p).map_or(eye + look * TRAP_AT, |(_, at)| at);
@@ -224,6 +310,40 @@ mod tests {
         }
         for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
             assert!(all.iter().any(|s| s.pos.x * x + s.pos.z * z > 5.0));
+        }
+    }
+
+    #[test]
+    fn needles_go_where_she_looks() {
+        let all = shots(|f| needles(f, V3::ZERO, 90.0, 0.0, 1.0));
+        assert_eq!(all.len(), 15);
+        assert!(all.iter().all(|s| s.motion.x < -1.7));
+    }
+
+    #[test]
+    fn seeds_come_in_three_colours() {
+        let all = shots(|f| seeds(f, V3::ZERO, 0.0, 0.0, 1.0));
+        assert_eq!(all.len(), 15);
+        for c in [color::RED, color::GREEN, color::BLUE] {
+            assert_eq!(all.iter().filter(|s| s.color == c).count(), 5);
+        }
+    }
+
+    #[test]
+    fn the_tsunami_is_a_wall_that_goes_ahead() {
+        let all = shots(|f| tsunami(f, V3::ZERO, 0.0, 1.0));
+        assert_eq!(all.len(), 99);
+        assert!(all.iter().all(|s| s.motion.z > 0.5 && s.motion.x.abs() < 1e-6));
+        let wide = all.iter().map(|s| s.pos.x).fold(f64::MIN, f64::max) - all.iter().map(|s| s.pos.x).fold(f64::MAX, f64::min);
+        assert!(wide > 8.9, "{wide}");
+    }
+
+    #[test]
+    fn butterflies_open_all_around() {
+        let all = shots(|f| butterflies(f, V3::ZERO, 0.0, 1.0));
+        assert_eq!(all.len(), 60);
+        for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            assert!(all.iter().any(|s| s.angle.x * x + s.angle.z * z > 0.9));
         }
     }
 
