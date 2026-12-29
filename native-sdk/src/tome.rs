@@ -21,6 +21,8 @@ use crate::shot::{form, shot_full};
 use crate::vec::{V3, angle, v3};
 
 pub const ITEM: &str = "lunatic:patchouli_grimoire";
+/// Alice's Grimoire: the same danmaku. Her sneaking use is Alice Dolls' (a phantom doll).
+pub const ALICE_ITEM: &str = "lunatic:alice_grimoire";
 pub const FIRE_TAG: &str = "thkaguyamod.tome_fire";
 pub const CARD_TAG: &str = "thkaguyamod.tome_card";
 const PE_LEVEL_TAG: &str = "gensokyo_flight.pe_level.";
@@ -73,7 +75,7 @@ fn roll() -> f32 {
 
 fn book(host: &mut dyn ServerHost, p: &Caster) -> Option<ItemStack> {
     let stack = (ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Main }).stack(host)?;
-    (stack.item().id(host) == ITEM).then_some(stack)
+    [ITEM, ALICE_ITEM].contains(&stack.item().id(host).as_str()).then_some(stack)
 }
 
 fn enchant_levels(host: &dyn ServerHost, stack: &ItemStack) -> u32 {
@@ -143,6 +145,9 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, steps: u32) {
 }
 
 fn card(host: &mut dyn ServerHost, p: &Caster, stack: &ItemStack) {
+    if stack.item().id(host) != ITEM {
+        return;
+    }
     let me = p.entity_id as u32;
     let creative = p.game_mode == 1;
     let since = LAST_CARD.lock().ok().and_then(|l| l.get(&p.uuid).map(|t| t.elapsed()));
