@@ -91,9 +91,12 @@ Apache License 2.0 (`extra/LICENSE-Eureka.txt`).
 
 Wriggle's bees, butterflies and moths wear Forestry's textures (SirSengir and contributors), under the
 GNU LGPL v3. Her fireflies, cicadas and fire beetles are Twilight Forest's (Benimatic and the
-Twilight Forest team), all rights reserved, used with permission. Kogasa's Parasol is Yuuka's, in blue.
+Twilight Forest team), all rights reserved, used with permission; her caterpillars and grubs are Minecraft's endermite, recoloured. Kogasa's
+Parasol is Yuuka's, in blue, and Ran's Shikigami Card is Touhou Little Maid's red fox scroll
+(CC BY-NC-SA 4.0).
 
 The native mod (`native/`) is built by the Horizon launcher (`native-build`), pinned to one Horizon
 revision.
 
-Touhou Project is by ZUN; this is a non-commercial fan work. No Minecraft code or assets are included.
+Touhou Project is by ZUN; this is a non-commercial fan work. No Minecraft code is included, nor any
+of its assets but that recoloured texture.

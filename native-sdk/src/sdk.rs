@@ -233,6 +233,7 @@ pub(crate) const ITEMS: &[&str] = &[
     "thkaguyamod:grimoire_book",
     "thkaguyamod:hakurei_gohei",
     "thkaguyamod:kogasa_parasol",
+    "thkaguyamod:ran_shikigami_card",
     "thkaguyamod:reisen_gun",
     "thkaguyamod:gap_pearl",
     "thkaguyamod:hakurouken",

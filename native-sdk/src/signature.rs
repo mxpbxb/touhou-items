@@ -1,6 +1,8 @@
-//! Yukari's, Remilia's, Flandre's, Letty's, Seija's, Nue's, Murasa's and Yuyuko's own danmaku spells (Lunatic's Magic page asks for one with its
+//! Yukari's, Ran's, Remilia's, Flandre's, Letty's, Seija's, Nue's, Murasa's and Yuyuko's own danmaku spells (Lunatic's Magic page asks for one with its
 //! tag), after spells of theirs that no spell card here has:
 //! - Yukari's Barrier "Quadruple Barrier": four squares of talismans, one in another, spread from her.
+//! - Ran's Shiki Radiance "Princess Tenko -Illusion-": fox fires light one after another around her,
+//!   and each opens into a ring.
 //! - Remilia's Scarlet Sign "Scarlet Meister": a wide sweep of great red shots, each trailing small ones.
 //! - Flandre's Taboo "Cranberry Trap": two rings around what she looks at close in on it.
 //! - Letty's "Winter Sign": rings of ice burst out all around her, and freeze as Cirno's do.
@@ -29,7 +31,8 @@ pub const NEEDLE_TAG: &str = "thkaguyamod.seija_fire";
 pub const SEED_TAG: &str = "thkaguyamod.nue_fire";
 pub const WAVE_TAG: &str = "thkaguyamod.murasa_fire";
 pub const BUTTERFLY_TAG: &str = "thkaguyamod.yuyuko_fire";
-const TAGS: [&str; 8] = [BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
+pub const TENKO_TAG: &str = "thkaguyamod.ran_fire";
+const TAGS: [&str; 9] = [TENKO_TAG, BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
 
 /// A cast costs a level of experience (VEXP first, at double) and a food point.
 const TENTHS: u32 = 20;
@@ -49,6 +52,7 @@ const NEEDLE_DAMAGE: f32 = 3.0;
 const SEED_DAMAGE: f32 = 3.0;
 const WAVE_DAMAGE: f32 = 4.0;
 const BUTTERFLY_DAMAGE: f32 = 4.0;
+const TENKO_DAMAGE: f32 = 4.0;
 
 /// Ticks so far, and when each player's is ready again.
 static NOW: Mutex<u64> = Mutex::new(0);
@@ -177,6 +181,21 @@ fn butterflies(f: &mut Fire<'_>, at: V3, yaw: f32, boost: f32) {
     }
 }
 
+/// Eight fires close around her one way, then eight farther out the other, each a ring of eight.
+fn tenko(f: &mut Fire<'_>, at: V3, yaw: f32, boost: f32) {
+    for (turn, (way, far, tint)) in [(1.0_f32, 2.5, color::YELLOW), (-1.0, 4.5, color::BLUE)].into_iter().enumerate() {
+        for i in 0..8 {
+            let fire = at + angle(yaw + way * 45.0 * i as f32 + 22.5 * turn as f32, 0.0) * far;
+            let delay = 6 + 24 * turn as i32 + 3 * i;
+            for k in 0..8 {
+                let pitch = if k % 2 == 0 { 0.0 } else { -12.0 };
+                let d = shot_full(form::MEDIUM, tint, 0.4, TENKO_DAMAGE * boost, delay, delay + 45, 0);
+                f.shot(fire, angle(yaw + 45.0 * k as f32 + 11.0 * i as f32, pitch), 0.0, 0.3, 0.8, 0.02, V3::ZERO, d);
+            }
+        }
+    }
+}
+
 fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
     let me = p.entity_id as u32;
     if let Some(ready) = READY.lock().ok().and_then(|r| r.get(&p.uuid).copied()).filter(|r| now < *r) {
@@ -202,6 +221,11 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
         BARRIER_TAG => {
             crate::fire_now(&p.dimension, me, |f| barrier(f, feet, p.yaw, boost));
             ("minecraft:entity.evoker.cast_spell", 0.7)
+        }
+        TENKO_TAG => {
+            let middle = feet + v3(0.0, f64::from(p.eye_height) * 0.6, 0.0);
+            crate::fire_now(&p.dimension, me, |f| tenko(f, middle, p.yaw, boost));
+            ("minecraft:entity.fox.screech", 0.8)
         }
         MEISTER_TAG => {
             crate::fire_now(&p.dimension, me, |f| meister(f, eye + look * 0.8, p.yaw, p.pitch, boost));
@@ -281,6 +305,19 @@ mod tests {
             let half = |s: &Shot| s.pos.x.abs().max(s.pos.z.abs());
             assert!(ring.iter().all(|s| (half(s) - half(&ring[0])).abs() < 1e-3), "still a square");
             assert!(half(&ring[0]) > 5.0);
+        }
+    }
+
+    #[test]
+    fn tenko_lights_fires_all_around() {
+        let mut all = shots(|f| tenko(f, V3::ZERO, 30.0, 1.0));
+        assert_eq!(all.len(), 128);
+        assert!(all.iter().all(|s| (2.4..4.6).contains(&s.pos.length())));
+        for s in &mut all {
+            while s.step() {}
+        }
+        for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            assert!(all.iter().any(|s| s.pos.x * x + s.pos.z * z > 10.0));
         }
     }
 

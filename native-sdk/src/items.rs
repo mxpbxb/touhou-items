@@ -508,6 +508,10 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
             Flow::Cancel
         }
         // Rain off her umbrella.
+        "ran_shikigami_card" => {
+            crate::ran::great(host, &p);
+            Flow::Cancel
+        }
         "kogasa_parasol" => {
             if !cooled(p.uuid, "kogasa", Duration::from_millis(900)) {
                 return Flow::Cancel;

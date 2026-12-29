@@ -49,6 +49,7 @@ mod yoshika;
 mod bugs;
 mod wriggle;
 mod chen;
+mod ran;
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -528,6 +529,7 @@ impl Server {
         let seed = u64::from(self.rng.int(u32::MAX)) << 32 | u64::from(self.rng.int(u32::MAX));
         let mut w = World::new(host, dimension, shots, self.next_id);
         sakuya::guide(&*w.host, &mut w.shots, dimension);
+        ran::guide(&mut w.shots, &bodies);
 
         // Each shot moves, its card's script steering it where it has one; set lasers follow.
         let moving = w.shots.len();
@@ -1249,16 +1251,18 @@ impl ItemPart for TouhouItem {
         Some(declare(host, &player, event.hand, event.stack, 1.0))
     }
 
-    /// The attack key throws Sakuya's knives in a spread, and Murasa's anchor.
+    /// The attack key throws Sakuya's knives in a spread, and Murasa's anchor, and sends Ran's shikigami.
     fn on_entity_swing(&self, host: HostSide<'_>, event: &mut mod_api::OnEntitySwingEvent<'_>) -> Flow {
         if let HostSide::Server(host) = host
             && event.hand == mod_api::Hand::Main
             && let item = event.stack.item().id(host)
-            && (item == sakuya::KNIVES || item == murasa::ANCHOR)
+            && (item == sakuya::KNIVES || item == murasa::ANCHOR || item == ran::CARD)
             && let Some(p) = host.casters().into_iter().find(|p| Some(p.entity_id) == event.entity)
         {
             if item == murasa::ANCHOR {
                 murasa::swing(host, &p);
+            } else if item == ran::CARD {
+                ran::seekers(host, &p);
             } else {
                 sakuya::throw(host, &p, true);
             }
@@ -1297,6 +1301,7 @@ impl ItemPart for TouhouItem {
         let lines: &[&str] = match event.stack.item().id(host).as_str() {
             "thkaguyamod:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
             "thkaguyamod:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
+            ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes"],
             murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
             yuyuko::FAN => {
                 event.lines.push((Text::literal(format!("Petals: {} of {}", yuyuko::petals(event.stack), yuyuko::HOLDS)), 0xFFFF_9EC8));
@@ -1620,6 +1625,7 @@ impl Hooks for Mod {
             yoshika::tick(host);
             wriggle::tick(host);
             chen::tick(host);
+            ran::tick();
             props::tell(host, &drawn);
         }
         tome::tick(host);
@@ -1685,6 +1691,7 @@ impl Hooks for Mod {
         yoshika::forget();
         wriggle::forget();
         chen::forget();
+        ran::forget();
         props::forget();
         torch::clear();
     }
