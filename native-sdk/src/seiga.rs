@@ -18,7 +18,7 @@ pub const FIRE_TAG: &str = "thkaguyamod.seiga_fire";
 const PE_READY_TAG: &str = "gensokyo_flight.pe_ready";
 const PE_SPEND_TAG: &str = "gensokyo_flight.pe_spend";
 pub const RAISED_TAG: &str = "thkaguyamod.jiangshi";
-const OWNER_TAG: &str = "thkaguyamod.jiangshi_of.";
+pub(crate) const OWNER_TAG: &str = "thkaguyamod.jiangshi_of.";
 const DAY_TAG: &str = "thkaguyamod.jiangshi_day";
 const NIGHT_TAG: &str = "thkaguyamod.jiangshi_night";
 
@@ -223,7 +223,8 @@ pub fn tick(host: &mut dyn ServerHost) {
             seen.insert(r.id(), p.uuid);
             let tags = r.tags(host).unwrap_or_default();
             let born_day = tags.iter().any(|t| t == DAY_TAG);
-            if born_day != day {
+            // Yoshika's stay their minute, day or night.
+            if born_day != day && !tags.iter().any(|t| t == crate::yoshika::TURNED_TAG) {
                 let _ = r.hurt(host, "minecraft:generic_kill", 1000.0, None, None);
                 continue;
             }

@@ -44,6 +44,8 @@ mod vec;
 mod vexp;
 mod vexp_rest;
 mod youmu;
+mod cardfolk;
+mod yoshika;
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -213,6 +215,7 @@ pub(crate) fn tome_cast(host: &mut dyn ServerHost, player: &Caster, info: &'stat
         None => (None, ahead(&actor(player))),
     };
     let user = actor(player);
+    let power = tome::CARD_WEAK * cardfolk::bonus(host, player.entity_id as u32, info.item);
     let Ok(mut server) = SERVER.lock() else { return false };
     server.casts.push(Cast {
         script: Script::Gen(info, None),
@@ -227,9 +230,9 @@ pub(crate) fn tome_cast(host: &mut dyn ServerHost, player: &Caster, info: &'stat
         target_point,
         card_pos: card_position(&user),
         card_yaw: user.yaw,
-        power: tome::CARD_WEAK,
+        power,
     });
-    CARD_POWER.lock().ok().map(|mut w| w.insert(player.entity_id as u32, tome::CARD_WEAK));
+    CARD_POWER.lock().ok().map(|mut w| w.insert(player.entity_id as u32, power));
     true
 }
 
@@ -624,7 +627,7 @@ impl Server {
                 };
                 for (id, kind, b) in &bodies {
                     if *id == s.owner
-                        || (passive(kind) && !gun::hits_anything(s.id) && !nue::is_seed(s.id))
+                        || (passive(kind) && !gun::hits_anything(s.id) && !nue::is_seed(s.id) && !yoshika::touches(s.id, kind))
                         || ray_box(
                             s.prev,
                             dir,
@@ -669,8 +672,9 @@ impl Server {
                     seija::hit(w.host, s.id, *id);
                     wrench::hit(s.id, s.owner, *id, kind);
                     nue::hit(w.host, s.id, s.owner, *id, kind, dimension);
-                    // Her seeds only fool an animal.
-                    if !(passive(kind) && nue::is_seed(s.id)) {
+                    yoshika::hit(s.id, s.owner, *id, kind);
+                    // Nue's seeds only fool an animal, and Yoshika's claws only turn a villager.
+                    if !(passive(kind) && nue::is_seed(s.id) || yoshika::touches(s.id, kind)) {
                         w.host.hurt_in(
                             dimension,
                             *id,
@@ -1120,6 +1124,7 @@ pub(crate) fn declare(
     let Some((name, need_level, end, script)) = script_of(&item) else {
         return InteractionResult::Consume;
     };
+    let power = power * cardfolk::bonus(host, player.entity_id as u32, &item);
     let Ok(mut server) = SERVER.lock() else {
         return InteractionResult::Consume;
     };
@@ -1549,6 +1554,7 @@ impl Hooks for Mod {
             yuyuko::tick(host, &mut drawn);
             wrench::tick(host, &mut drawn);
             youmu::tick(host, &mut drawn);
+            yoshika::tick(host);
             props::tell(host, &drawn);
         }
         tome::tick(host);
@@ -1558,6 +1564,7 @@ impl Hooks for Mod {
     fn living_death(&self, host: &mut dyn ServerHost, event: &mut mod_api::LivingDeathEvent<'_>) -> Flow {
         if seiga::is_zombie(event.kind) {
             seiga::died(host, event.entity, event.kind);
+            yoshika::died(host, event.entity);
         }
         Flow::Continue
     }
@@ -1603,6 +1610,7 @@ impl Hooks for Mod {
         yuyuko::forget();
         wrench::forget();
         youmu::forget();
+        yoshika::forget();
         props::forget();
         torch::clear();
     }
@@ -1618,6 +1626,7 @@ impl Hooks for Mod {
         event: &mut EntityJoinLevelEvent<'_>,
     ) -> Flow {
         sakuya::joined(host, event.entity as u32);
+        yoshika::joined(host, event.entity as u32);
         torch::entity_join_level(host, event)
     }
 
