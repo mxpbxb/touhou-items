@@ -48,6 +48,7 @@ mod cardfolk;
 mod yoshika;
 mod bugs;
 mod wriggle;
+mod chen;
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -1355,6 +1356,30 @@ impl mod_api::IPayloadHandler for Swarms {
     }
 }
 
+/// The server's word that this player's empty off hand fires, or no longer does.
+struct ChenMay;
+
+impl mod_api::IPayloadHandler for ChenMay {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            chen::receive(&bytes.0);
+        }
+        Ok(())
+    }
+}
+
+/// A click of a possessed Chen's empty off hand.
+struct ChenClick;
+
+impl mod_api::IPayloadHandler for ChenClick {
+    fn handle(&self, _: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if let Ok(player) = context.player() {
+            chen::asked(player.uuid());
+        }
+        Ok(())
+    }
+}
+
 /// The server's word of who wears a Closed 3rd Eye.
 struct EyeWearers;
 
@@ -1408,7 +1433,9 @@ impl Hooks for Mod {
             .play_to_client(mod_api::PayloadId(seija::PAYLOAD.into()), Some(std::sync::Arc::new(TurnedOver)))
             .play_to_client(mod_api::PayloadId(nue::PAYLOAD.into()), Some(std::sync::Arc::new(FooledEyes)))
             .play_to_client(mod_api::PayloadId(props::PAYLOAD.into()), Some(std::sync::Arc::new(Props)))
-            .play_to_client(mod_api::PayloadId(bugs::PAYLOAD.into()), Some(std::sync::Arc::new(Swarms)));
+            .play_to_client(mod_api::PayloadId(bugs::PAYLOAD.into()), Some(std::sync::Arc::new(Swarms)))
+            .play_to_client(mod_api::PayloadId(chen::MAY.into()), Some(std::sync::Arc::new(ChenMay)))
+            .play_to_server(mod_api::PayloadId(chen::CLICK.into()), std::sync::Arc::new(ChenClick));
         let unseen = r.block_key("minecraft:structure_void");
         r.block_part(unseen, nue::Unseen);
         combo::register(r);
@@ -1487,6 +1514,13 @@ impl Hooks for Mod {
         }
     }
 
+    fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut mod_api::InteractionKeyMappingTriggeredEvent) -> Flow {
+        if !event.cancelled {
+            chen::clicked(host, event);
+        }
+        Flow::Continue
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         nue::client_tick(host);
         props::client_tick(host);
@@ -1504,6 +1538,7 @@ impl Hooks for Mod {
         nue::clear();
         props::clear();
         bugs::clear();
+        chen::client_clear();
         if let Ok(mut shots) = CLIENT.lock() {
             shots.clear();
         }
@@ -1584,6 +1619,7 @@ impl Hooks for Mod {
             youmu::tick(host, &mut drawn);
             yoshika::tick(host);
             wriggle::tick(host);
+            chen::tick(host);
             props::tell(host, &drawn);
         }
         tome::tick(host);
@@ -1648,6 +1684,7 @@ impl Hooks for Mod {
         youmu::forget();
         yoshika::forget();
         wriggle::forget();
+        chen::forget();
         props::forget();
         torch::clear();
     }
