@@ -46,6 +46,8 @@ mod vexp_rest;
 mod youmu;
 mod cardfolk;
 mod yoshika;
+mod bugs;
+mod wriggle;
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -673,6 +675,7 @@ impl Server {
                     wrench::hit(s.id, s.owner, *id, kind);
                     nue::hit(w.host, s.id, s.owner, *id, kind, dimension);
                     yoshika::hit(s.id, s.owner, *id, kind);
+                    wriggle::hit(s.id, *id);
                     // Nue's seeds only fool an animal, and Yoshika's claws only turn a villager.
                     if !(passive(kind) && nue::is_seed(s.id) || yoshika::touches(s.id, kind)) {
                         w.host.hurt_in(
@@ -1292,6 +1295,7 @@ impl ItemPart for TouhouItem {
         }
         let lines: &[&str] = match event.stack.item().id(host).as_str() {
             "thkaguyamod:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
+            "thkaguyamod:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
             murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
             yuyuko::FAN => {
                 event.lines.push((Text::literal(format!("Petals: {} of {}", yuyuko::petals(event.stack), yuyuko::HOLDS)), 0xFFFF_9EC8));
@@ -1339,6 +1343,18 @@ impl mod_api::IPayloadHandler for Props {
     }
 }
 
+/// The server's word of who has which bugs about her.
+struct Swarms;
+
+impl mod_api::IPayloadHandler for Swarms {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            bugs::receive(&bytes.0);
+        }
+        Ok(())
+    }
+}
+
 /// The server's word of who wears a Closed 3rd Eye.
 struct EyeWearers;
 
@@ -1358,7 +1374,7 @@ impl Hooks for Mod {
         _: &RegistrationContext,
         event: &mut mod_api::RegisterRenderPipelinesEvent<'_>,
     ) {
-        for sprite in DANMAKU_SPRITES {
+        for sprite in DANMAKU_SPRITES.into_iter().chain(bugs::SPRITES) {
             let texture = mod_api::Identifier::parse(sprite).unwrap();
             event.pipelines.push(
                 mod_api::RenderPipeline::new(
@@ -1391,7 +1407,8 @@ impl Hooks for Mod {
             .play_to_client(mod_api::PayloadId(eye::WEARERS_PAYLOAD.into()), Some(std::sync::Arc::new(EyeWearers)))
             .play_to_client(mod_api::PayloadId(seija::PAYLOAD.into()), Some(std::sync::Arc::new(TurnedOver)))
             .play_to_client(mod_api::PayloadId(nue::PAYLOAD.into()), Some(std::sync::Arc::new(FooledEyes)))
-            .play_to_client(mod_api::PayloadId(props::PAYLOAD.into()), Some(std::sync::Arc::new(Props)));
+            .play_to_client(mod_api::PayloadId(props::PAYLOAD.into()), Some(std::sync::Arc::new(Props)))
+            .play_to_client(mod_api::PayloadId(bugs::PAYLOAD.into()), Some(std::sync::Arc::new(Swarms)));
         let unseen = r.block_key("minecraft:structure_void");
         r.block_part(unseen, nue::Unseen);
         combo::register(r);
@@ -1473,6 +1490,7 @@ impl Hooks for Mod {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         nue::client_tick(host);
         props::client_tick(host);
+        bugs::client_tick(host);
         if let Ok(mut shots) = CLIENT.lock() {
             shots.retain(|_, s| s.step());
         }
@@ -1485,6 +1503,7 @@ impl Hooks for Mod {
     ) {
         nue::clear();
         props::clear();
+        bugs::clear();
         if let Ok(mut shots) = CLIENT.lock() {
             shots.clear();
         }
@@ -1498,7 +1517,7 @@ impl Hooks for Mod {
         props::draw(host, event.draw, event.view.partial_tick);
         let ghosts = props::ghosts(event.view.partial_tick);
         let Ok(shots) = CLIENT.lock() else { return };
-        if shots.is_empty() && ghosts.is_empty() {
+        if shots.is_empty() && ghosts.is_empty() && !bugs::any() {
             return;
         }
         let Some(camera) = host.camera() else { return };
@@ -1513,7 +1532,15 @@ impl Hooks for Mod {
         for (at, way) in ghosts {
             draw_ghost(host, event.draw, at, way, right, up);
         }
+        let mut swarm = bugs::Batch::new();
+        bugs::draw(host, &mut swarm, event.view.partial_tick, right, up);
         for s in shots.values() {
+            if s.form == form::BUG && s.count >= 0 {
+                let at = s.prev.lerp(s.pos, f64::from(event.view.partial_tick));
+                let time = f64::from(s.count) + f64::from(event.view.partial_tick) + f64::from(s.id % 64);
+                bugs::one(&mut swarm, s.color, at, s.motion, time, bugs::shade(host, at).max(0.6), right, up);
+                continue;
+            }
             if s.laser == laser::NONE {
                 if s.form == form::NEEDLE && s.count >= 0 {
                     let mut thin = s.clone();
@@ -1528,6 +1555,7 @@ impl Hooks for Mod {
                 draw_laser(host, event.draw, event.view.partial_tick, s, forward);
             }
         }
+        bugs::flush(host, event.draw, swarm);
     }
 
     // ---- The Giga Torch (torch.rs) ----
@@ -1555,6 +1583,7 @@ impl Hooks for Mod {
             wrench::tick(host, &mut drawn);
             youmu::tick(host, &mut drawn);
             yoshika::tick(host);
+            wriggle::tick(host);
             props::tell(host, &drawn);
         }
         tome::tick(host);
@@ -1588,7 +1617,14 @@ impl Hooks for Mod {
         }
         meiling::punched(event);
         let amount = event.container.new_damage();
-        event.container.set_new_damage(seija::harm(event.entity as u32, event.source.damage_type, amount));
+        let amount = seija::harm(event.entity as u32, event.source.damage_type, amount);
+        // Wriggle's bugs stop what they can of it.
+        let left = wriggle::guarded(event.entity as u32, event.source.causing, event.source.damage_type, amount);
+        if left <= 0.0 && amount > 0.0 {
+            return Flow::Cancel;
+        }
+        event.container.set_new_damage(left);
+        wriggle::struck(event.source.causing, event.entity as u32, left);
         Flow::Continue
     }
 
@@ -1611,6 +1647,7 @@ impl Hooks for Mod {
         wrench::forget();
         youmu::forget();
         yoshika::forget();
+        wriggle::forget();
         props::forget();
         torch::clear();
     }

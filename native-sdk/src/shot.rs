@@ -40,6 +40,8 @@ pub mod form {
     pub const ARROW: u8 = 18;
     /// Seija's: thin, and as long as a block.
     pub const NEEDLE: u8 = 19;
+    /// One of Wriggle's bugs, its colour which (`bugs`).
+    pub const BUG: u8 = 20;
     pub const PHANTOM: u8 = 26;
     pub const AMULET: u8 = 27;
     pub const KNIFE: u8 = 28;

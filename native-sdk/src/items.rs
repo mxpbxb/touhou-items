@@ -507,6 +507,26 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
             crate::yuyuko::fan(host, &p, from, look, me);
             Flow::Cancel
         }
+        // Rain off her umbrella.
+        "kogasa_parasol" => {
+            if !cooled(p.uuid, "kogasa", Duration::from_millis(900)) {
+                return Flow::Cancel;
+            }
+            if p.game_mode != 1 && !crate::gun::pay(host, &p, 0.05) {
+                if cooled(p.uuid, "kogasa_xp", Duration::from_secs(2)) {
+                    host.action_bar(p.uuid, mod_api::Text::literal("Needs experience or VEXP"));
+                }
+                return Flow::Cancel;
+            }
+            fire_now(&p.dimension, me, |f| {
+                let drop = shot_full(form::OVAL, color::BLUE, 0.4, 4.0, 0, 60, 0);
+                f.wide(from, look, 0.0, 9999, 0.7, 1.1, 0.03, V3::ZERO, drop, 7, 48.0, 0.3, 0.0);
+                let spray = shot_full(form::SMALL, color::AQUA, 0.25, 3.0, 3, 60, 0);
+                f.wide(from, look, 0.0, 9999, 0.6, 1.0, 0.03, V3::ZERO, spray, 6, 40.0, 0.3, 0.0);
+            });
+            sound(host, &p, "minecraft:entity.player.splash", 1.6);
+            Flow::Cancel
+        }
         // Murasa's anchor: use pulls her to it. The attack key throws it (`murasa`).
         "murasa_anchor" => {
             crate::murasa::rappel(host, &p);

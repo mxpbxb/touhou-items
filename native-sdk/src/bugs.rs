@@ -1,0 +1,387 @@
+//! Wriggle's bugs on the client: the server says who has which (`wriggle`), and each client flies
+//! them round her itself, so a swarm costs one short message when it changes and no entity.
+//! Fireflies, bees, silverfish and endermites wear the game's own textures; butterflies and moths
+//! are Forestry's.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+use mod_api::{ClientHost, LightLayer, PipelineQuad, WorldDrawContext};
+
+use crate::rt::cross;
+use crate::vec::{V3, v3};
+
+pub const PAYLOAD: &str = "thkaguyamod_native:swarm";
+
+pub const FIREFLY: u8 = 0;
+pub const BEE: u8 = 1;
+pub const SILVERFISH: u8 = 2;
+pub const ENDERMITE: u8 = 3;
+pub const MONARCH: u8 = 4;
+pub const BLUE_MORPHO: u8 = 5;
+pub const CABBAGE_WHITE: u8 = 6;
+pub const EMERALD_PEACOCK: u8 = 7;
+// 8 and 9 are the shot colours that pick at random.
+pub const POSTMAN: u8 = 10;
+pub const CITRUS_SWALLOW: u8 = 11;
+pub const SPECKLED_WOOD: u8 = 12;
+pub const GOZORA_AZURE: u8 = 13;
+pub const ATLAS_MOTH: u8 = 14;
+pub const BRIMSTONE_MOTH: u8 = 15;
+
+const LIGHT: &str = crate::LIGHT;
+pub const SPRITES: [&str; 14] = [
+    "minecraft:particle/firefly",
+    "minecraft:entity/bee/bee",
+    "minecraft:entity/silverfish/silverfish",
+    "minecraft:entity/endermite/endermite",
+    "thkaguyamod:entity/bug/monarch",
+    "thkaguyamod:entity/bug/blue_morpho",
+    "thkaguyamod:entity/bug/cabbage_white",
+    "thkaguyamod:entity/bug/emerald_peacock",
+    "thkaguyamod:entity/bug/postman",
+    "thkaguyamod:entity/bug/citrus_swallow",
+    "thkaguyamod:entity/bug/speckled_wood",
+    "thkaguyamod:entity/bug/gozora_azure",
+    "thkaguyamod:entity/bug/atlas_moth",
+    "thkaguyamod:entity/bug/brimstone_moth",
+];
+
+fn sprite(kind: u8) -> &'static str {
+    SPRITES[match kind {
+        0..=7 => usize::from(kind),
+        10..=15 => usize::from(kind) - 2,
+        _ => 0,
+    }]
+}
+
+/// One person's bugs, and those off stinging someone (by place in `kinds`) now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Swarm {
+    pub owner: u32,
+    pub kinds: Vec<u8>,
+    pub dives: Vec<(u8, u32)>,
+}
+
+pub fn encode(all: &[Swarm]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for s in all {
+        out.extend(s.owner.to_le_bytes());
+        out.push(s.kinds.len() as u8);
+        out.extend(&s.kinds);
+        out.push(s.dives.len() as u8);
+        for (slot, target) in &s.dives {
+            out.push(*slot);
+            out.extend(target.to_le_bytes());
+        }
+    }
+    out
+}
+
+pub fn decode(mut b: &[u8]) -> Option<Vec<Swarm>> {
+    let mut out = Vec::new();
+    while !b.is_empty() {
+        let word = |b: &[u8]| Some(u32::from_le_bytes(b.get(..4)?.try_into().ok()?));
+        let owner = word(b)?;
+        let n = usize::from(*b.get(4)?);
+        let kinds = b.get(5..5 + n)?.to_vec();
+        b = &b[5 + n..];
+        let m = usize::from(*b.first()?);
+        b = &b[1..];
+        let mut dives = Vec::new();
+        for _ in 0..m {
+            dives.push((*b.first()?, word(b.get(1..)?)?));
+            b = &b[5..];
+        }
+        out.push(Swarm { owner, kinds, dives });
+        if out.len() > 256 {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+struct Seen {
+    swarm: Swarm,
+    was: V3,
+    at: V3,
+    /// Each bug off stinging: whom, for how many ticks so far, and where they were last.
+    out: HashMap<u8, (u32, u32, V3)>,
+}
+
+#[derive(Default)]
+struct Eyes {
+    news: Option<Vec<Swarm>>,
+    seen: Vec<Seen>,
+    time: u64,
+}
+
+static EYES: LazyLock<Mutex<Eyes>> = LazyLock::new(Default::default);
+/// Ticks out to whom it stings, and as many back.
+const DIVE: u32 = 8;
+
+pub fn receive(bytes: &[u8]) {
+    if let (Some(s), Ok(mut e)) = (decode(bytes), EYES.lock()) {
+        e.news = Some(s);
+    }
+}
+
+pub fn clear() {
+    if let Ok(mut e) = EYES.lock() {
+        e.news = None;
+        e.seen.clear();
+    }
+}
+
+pub fn client_tick(host: &dyn ClientHost) {
+    let Ok(mut e) = EYES.lock() else { return };
+    e.time += 1;
+    let place = |id: u32| host.entity(id).and_then(|x| x.position(host)).map(V3::from_array);
+    if let Some(news) = e.news.take() {
+        let mut old = std::mem::take(&mut e.seen);
+        for swarm in news {
+            let before = old.iter().position(|s| s.swarm.owner == swarm.owner).map(|i| old.swap_remove(i));
+            let mut s = before.unwrap_or_else(|| Seen { swarm: Swarm::default(), was: V3::ZERO, at: V3::ZERO, out: HashMap::new() });
+            for (slot, target) in &swarm.dives {
+                if !s.swarm.dives.contains(&(*slot, *target)) {
+                    s.out.insert(*slot, (*target, 0, s.at));
+                }
+            }
+            s.swarm = swarm;
+            e.seen.push(s);
+        }
+    }
+    for s in &mut e.seen {
+        let now = place(s.swarm.owner);
+        let to = now.unwrap_or(s.at);
+        // Far off at once: she was elsewhere, or not here yet.
+        s.was = if (to - s.at).length() > 8.0 { to } else { s.at };
+        s.at = to;
+        s.out.retain(|_, (target, n, at)| {
+            *n += 1;
+            if let Some(t) = place(*target) {
+                *at = t + v3(0.0, 0.9, 0.0);
+            }
+            *n < 2 * DIVE
+        });
+    }
+}
+
+/// Quads by the texture they wear.
+pub type Batch = HashMap<&'static str, Vec<PipelineQuad>>;
+
+fn quad(out: &mut Batch, tex: &'static str, corners: [V3; 4], uv: [f32; 4], size: [f32; 2], argb: u32) {
+    let [u0, v0, u1, v1] = uv;
+    let (u0, u1, v0, v1) = (u0 / size[0], u1 / size[0], v0 / size[1], v1 / size[1]);
+    out.entry(tex).or_default().push(PipelineQuad::new(corners.map(V3::array), [[u0, v0], [u0, v1], [u1, v1], [u1, v0]], argb));
+}
+
+/// The way it goes, its right and its up.
+fn frame(way: V3) -> (V3, V3, V3) {
+    let f = if way.length() > 1e-6 { way.normalize() } else { v3(0.0, 0.0, 1.0) };
+    let r = cross(f, v3(0.0, 1.0, 0.0));
+    let r = if r.length() > 1e-4 { r.normalize() } else { v3(1.0, 0.0, 0.0) };
+    (f, r, cross(r, f))
+}
+
+/// A box of the game's own sort, `size` wide, high and long, its texture at `at` of a sheet `sheet`
+/// big: `nose` is the middle of its front, `k` a pixel.
+#[allow(clippy::too_many_arguments)]
+fn cube(out: &mut Batch, tex: &'static str, nose: V3, axes: (V3, V3, V3), size: [f32; 3], at: [f32; 2], sheet: [f32; 2], k: f64, argb: u32) {
+    let (f, r, u) = axes;
+    let [w, h, d] = size;
+    let [x, y] = at;
+    let p = |a: f64, b: f64, c: f64| nose + r * (f64::from(w) * 0.5 * a * k) + u * (f64::from(h) * 0.5 * b * k) - f * (f64::from(d) * c * k);
+    let mut face = |c: [V3; 4], uv: [f32; 4]| quad(out, tex, c, uv, sheet, argb);
+    // Each from its top left, down, across.
+    face([p(-1.0, 1.0, 1.0), p(-1.0, 1.0, 0.0), p(1.0, 1.0, 0.0), p(1.0, 1.0, 1.0)], [x + d, y, x + d + w, y + d]);
+    face([p(-1.0, -1.0, 1.0), p(-1.0, -1.0, 0.0), p(1.0, -1.0, 0.0), p(1.0, -1.0, 1.0)], [x + d + w, y, x + d + 2.0 * w, y + d]);
+    face([p(-1.0, 1.0, 1.0), p(-1.0, -1.0, 1.0), p(-1.0, -1.0, 0.0), p(-1.0, 1.0, 0.0)], [x, y + d, x + d, y + d + h]);
+    face([p(-1.0, 1.0, 0.0), p(-1.0, -1.0, 0.0), p(1.0, -1.0, 0.0), p(1.0, 1.0, 0.0)], [x + d, y + d, x + d + w, y + d + h]);
+    face([p(1.0, 1.0, 0.0), p(1.0, -1.0, 0.0), p(1.0, -1.0, 1.0), p(1.0, 1.0, 1.0)], [x + d + w, y + d, x + 2.0 * d + w, y + d + h]);
+    face([p(1.0, 1.0, 1.0), p(1.0, -1.0, 1.0), p(-1.0, -1.0, 1.0), p(-1.0, 1.0, 1.0)], [x + 2.0 * d + w, y + d, x + 2.0 * d + 2.0 * w, y + d + h]);
+}
+
+/// One wing: `hinge` on its body, `out_way` out along it.
+#[allow(clippy::too_many_arguments)]
+fn wing(out: &mut Batch, tex: &'static str, hinge: V3, along: V3, out_way: V3, long: f64, uv: [f32; 4], sheet: [f32; 2], argb: u32) {
+    // `uv`: from its hinge at the front to its tip at the back.
+    let front = hinge + along * (long * 0.5);
+    let back = hinge - along * (long * 0.5);
+    quad(out, tex, [front, back, back + out_way, front + out_way], uv, sheet, argb);
+}
+
+/// The bodies of the two that crawl: each piece's size and place on its sheet, from the head.
+const SILVERFISH_PIECES: [([f32; 3], [f32; 2]); 7] = [
+    ([3.0, 2.0, 2.0], [0.0, 0.0]),
+    ([4.0, 3.0, 2.0], [0.0, 4.0]),
+    ([6.0, 4.0, 3.0], [0.0, 9.0]),
+    ([3.0, 3.0, 3.0], [0.0, 16.0]),
+    ([2.0, 2.0, 3.0], [0.0, 22.0]),
+    ([2.0, 1.0, 2.0], [11.0, 0.0]),
+    ([1.0, 1.0, 2.0], [13.0, 4.0]),
+];
+const ENDERMITE_PIECES: [([f32; 3], [f32; 2]); 4] = [
+    ([4.0, 3.0, 2.0], [0.0, 0.0]),
+    ([6.0, 4.0, 5.0], [0.0, 5.0]),
+    ([3.0, 3.0, 1.0], [0.0, 14.0]),
+    ([1.0, 2.0, 1.0], [0.0, 18.0]),
+];
+
+fn crawls(kind: u8) -> bool {
+    matches!(kind, SILVERFISH | ENDERMITE)
+}
+
+/// Draws a bug of `kind` at `at` going `way`; `time` in ticks moves its wings, `shade` is the light on it.
+#[allow(clippy::too_many_arguments)]
+pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, right: V3, up: V3) {
+    let l = (shade.clamp(0.0, 1.0) * 255.0) as u32;
+    let argb = 0xFF00_0000 | l << 16 | l << 8 | l;
+    let tex = sprite(kind);
+    let axes = frame(way);
+    let (f, r, u) = axes;
+    match kind {
+        FIREFLY => {
+            // Its light comes and goes.
+            let glow = 0.5 + 0.5 * (time * 0.13).sin();
+            let half = 0.05 + 0.09 * glow;
+            let board = |h: f64| [at - right * h + up * h, at - right * h - up * h, at + right * h - up * h, at + right * h + up * h];
+            let alpha = (70.0 + 150.0 * glow) as u32;
+            quad(out, LIGHT, board(half), [0.0, 0.0, 8.0, 16.0], [16.0, 16.0], alpha << 24 | 0x00C8_FF3C);
+            quad(out, tex, board(0.022), [0.0, 0.0, 2.0, 2.0], [8.0, 8.0], 0xFFFF_FFFF);
+        }
+        BEE => {
+            let k = 0.024;
+            let sheet = [64.0, 64.0];
+            cube(out, tex, at + f * (5.0 * k), axes, [7.0, 7.0, 10.0], [0.0, 0.0], sheet, k, argb);
+            let lift = 0.25 + 0.5 * (time * 2.1).sin();
+            for side in [-1.0, 1.0] {
+                let out_way = (r * (side * lift.cos()) + u * lift.sin()) * (9.0 * k);
+                let hinge = at + u * (3.5 * k) + r * (side * 1.5 * k) + f * (0.5 * k);
+                wing(out, tex, hinge, f, out_way, 6.0 * k, [15.0, 18.0, 6.0, 24.0], sheet, argb);
+            }
+        }
+        SILVERFISH | ENDERMITE => {
+            let k = 0.026;
+            let pieces: &[([f32; 3], [f32; 2])] = if kind == SILVERFISH { &SILVERFISH_PIECES } else { &ENDERMITE_PIECES };
+            let long: f32 = pieces.iter().map(|p| p.0[2]).sum();
+            let mut back = 0.0;
+            for (i, (size, uv)) in pieces.iter().enumerate() {
+                let sway = (time * 0.9 + i as f64 * 0.8).sin() * 0.6 * k;
+                let nose = at + f * (f64::from(long * 0.5 - back) * k) + u * (f64::from(size[1]) * 0.5 * k) + r * sway;
+                cube(out, tex, nose, axes, *size, *uv, [64.0, 32.0], k, argb);
+                back += size[2];
+            }
+        }
+        _ => {
+            let k = 0.024;
+            let sheet = [64.0, 32.0];
+            let lift = 0.35 + 0.85 * (time * 0.75).sin();
+            for (side, uv) in [(-1.0, [20.0, 14.0, 13.0, 27.0]), (1.0, [13.0, 0.0, 20.0, 13.0])] {
+                let out_way = (r * (side * lift.cos()) + u * lift.sin()) * (7.0 * k);
+                wing(out, tex, at + r * (side * 0.5 * k), f, out_way, 13.0 * k, uv, sheet, argb);
+            }
+            wing(out, tex, at - r * (0.5 * k) + u * (0.3 * k), f, r * k, 7.0 * k, [47.0, 0.0, 48.0, 7.0], sheet, argb);
+        }
+    }
+}
+
+/// Where bug `i` of `n` flies about her feet at `time`, and its way.
+fn orbit(i: usize, kind: u8, time: f64) -> (V3, V3) {
+    let seed = i as f64;
+    let turn = if i % 2 == 0 { 1.0 } else { -1.0 };
+    let speed = turn * (0.045 + 0.012 * (seed * 1.7).sin().abs());
+    // Not at her eyes: at arm's length and more.
+    let radius = 1.15 + 0.55 * (seed * 2.399).sin().abs() + 0.12 * (time * 0.05 + seed).sin();
+    let a = time * speed + seed * 2.399_963;
+    let high = if crawls(kind) { 0.02 } else { 0.55 + 1.35 * (seed * 0.618_034).fract() + 0.14 * (time * 0.11 + seed * 1.3).sin() };
+    (v3(a.cos() * radius, high, a.sin() * radius), v3(-a.sin() * turn, 0.0, a.cos() * turn))
+}
+
+pub fn shade(host: &dyn ClientHost, at: V3) -> f32 {
+    let pos = [at.x.floor() as i32, at.y.floor() as i32, at.z.floor() as i32];
+    let level = host.local_player().and_then(|p| p.entity().level(host));
+    let one = |layer| level.and_then(|l| l.brightness(host, layer, pos)).unwrap_or(15).clamp(0, 15) as f32;
+    let sky = level.and_then(|l| l.day_time(host)).map_or(1.0, |t| if t.rem_euclid(24000) < 13000 { 1.0 } else { 0.35 });
+    0.25 + 0.75 * one(LightLayer::Block).max(one(LightLayer::Sky) * sky) / 15.0
+}
+
+pub fn draw(host: &dyn ClientHost, out: &mut Batch, partial: f32, right: V3, up: V3) {
+    let Ok(e) = EYES.lock() else { return };
+    let part = f64::from(partial);
+    let time = e.time as f64 + part;
+    for s in &e.seen {
+        if host.entity(s.swarm.owner).is_none() {
+            continue;
+        }
+        let feet = s.was.lerp(s.at, part);
+        let shade = shade(host, feet + v3(0.0, 1.0, 0.0));
+        for (i, kind) in s.swarm.kinds.iter().enumerate() {
+            let (off, mut way) = orbit(i, *kind, time);
+            let mut at = feet + off;
+            if let Some((_, n, to)) = s.out.get(&(i as u8)) {
+                let t = (f64::from(*n) + part) / f64::from(DIVE);
+                let near = (1.0 - (t - 1.0).abs()).clamp(0.0, 1.0);
+                let ahead = *to - at;
+                way = if t < 1.0 { ahead } else { -ahead };
+                at = at.lerp(*to, near);
+            }
+            one(out, *kind, at, way, time + i as f64 * 2.7, shade, right, up);
+        }
+    }
+}
+
+pub fn any() -> bool {
+    EYES.lock().is_ok_and(|e| !e.seen.is_empty())
+}
+
+pub fn flush(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, batch: Batch) {
+    for (tex, quads) in batch {
+        if let Ok(pipeline) = host.render_assets().render_pipeline(&crate::pipeline_name(tex)) {
+            let _ = draw.pipeline_quads(pipeline, &quads);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_swarm_comes_through_whole() {
+        let all = vec![
+            Swarm { owner: 7, kinds: vec![FIREFLY, BEE, BRIMSTONE_MOTH], dives: vec![(1, 99), (2, 100_000)] },
+            Swarm { owner: 8, kinds: vec![], dives: vec![] },
+        ];
+        assert_eq!(decode(&encode(&all)), Some(all));
+        assert_eq!(decode(&[]), Some(vec![]));
+        assert_eq!(decode(&[1, 2, 3]), None);
+        assert_eq!(decode(&[1, 0, 0, 0, 9, 1]), None);
+    }
+
+    #[test]
+    fn every_bug_is_drawn_small_and_where_it_is() {
+        for kind in (0..=7).chain(10..=15) {
+            let mut b = Batch::new();
+            let at = v3(10.0, 64.0, -5.0);
+            one(&mut b, kind, at, v3(1.0, 0.0, 0.2), 13.0, 1.0, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0));
+            assert!(b.contains_key(sprite(kind)), "{kind}");
+            for q in b.values().flatten() {
+                assert!(q.corners.iter().all(|c| (V3::from_array(*c) - at).length() < 0.4), "{kind}");
+                assert!(q.uv.iter().flatten().all(|v| (0.0..=1.0).contains(v)), "{kind} {:?}", q.uv);
+            }
+        }
+        let names: std::collections::HashSet<_> = SPRITES.iter().map(|s| s.rsplit('/').next()).collect();
+        assert_eq!(names.len(), SPRITES.len());
+    }
+
+    #[test]
+    fn they_keep_off_her_eyes() {
+        for i in 0..24 {
+            for t in 0..200 {
+                let (p, _) = orbit(i, BEE, f64::from(t) * 7.0);
+                assert!((1.0..2.0).contains(&p.x.hypot(p.z)) && (0.3..2.2).contains(&p.y));
+            }
+        }
+    }
+}
