@@ -43,6 +43,7 @@ mod torch;
 mod vec;
 mod vexp;
 mod vexp_rest;
+mod youmu;
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -570,6 +571,9 @@ impl Server {
             }
         }
 
+        // What reaches a parrying Youmu goes back before it can hit her.
+        youmu::parry(&mut w.shots[..moving], &bodies);
+
         // What each hits: living things (never their own user, nor animals and villagers), then blocks.
         for i in 0..moving {
             let s = w.shots[i].clone();
@@ -1031,6 +1035,17 @@ fn draw_shot(
     }
 }
 
+/// Youmu's phantom half: a pale glow with a tail of smaller ones behind it.
+fn draw_ghost(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, at: V3, way: V3, right: V3, up: V3) {
+    for (i, (half, alpha)) in [(0.55, 235), (0.42, 170), (0.3, 120), (0.2, 80)].into_iter().enumerate().rev() {
+        let at = at - way * (i as f64 * 1.1) + v3(0.0, i as f64 * 0.07, 0.0);
+        for (size, rgba) in [(half, [190, 225, 255, alpha]), (half * 0.55, [255, 255, 255, alpha])] {
+            let (r, u) = (right * size, up * size);
+            draw_sprite(host, draw, LIGHT, at, [-r + u, -r - u, r - u, r + u], [0.0, 0.0, 8.0, 16.0], rgba);
+        }
+    }
+}
+
 /// A laser: a beam of its colour, a white core down its middle, from where it is along the way it
 /// faces, as long as it has grown, turned about its length to face the camera.
 fn draw_laser(
@@ -1210,6 +1225,9 @@ impl ItemPart for TouhouItem {
             return None;
         };
         let item = event.stack.item().id(host);
+        if youmu::used(host, event.hand, &item, event.stack) {
+            return Some(InteractionResult::Consume);
+        }
         if script_of(&item).is_none() {
             return matches!(items::use_item(host, &item), Flow::Cancel).then_some(InteractionResult::Consume);
         }
@@ -1257,6 +1275,9 @@ impl ItemPart for TouhouItem {
             eye::turn_eye(host, event.slot);
             return;
         }
+        if youmu::carried(host, event.slot, event.stack) {
+            return;
+        }
         items::carried(host, event.slot, event.selected);
     }
 
@@ -1265,6 +1286,7 @@ impl ItemPart for TouhouItem {
             event.lines.push((Text::literal(line), 0xFFAAAAAA));
         }
         let lines: &[&str] = match event.stack.item().id(host).as_str() {
+            "thkaguyamod:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
             murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
             yuyuko::FAN => {
                 event.lines.push((Text::literal(format!("Petals: {} of {}", yuyuko::petals(event.stack), yuyuko::HOLDS)), 0xFFFF_9EC8));
@@ -1469,8 +1491,9 @@ impl Hooks for Mod {
         event: &mut SubmitCustomGeometryEvent<'_>,
     ) {
         props::draw(host, event.draw, event.view.partial_tick);
+        let ghosts = props::ghosts(event.view.partial_tick);
         let Ok(shots) = CLIENT.lock() else { return };
-        if shots.is_empty() {
+        if shots.is_empty() && ghosts.is_empty() {
             return;
         }
         let Some(camera) = host.camera() else { return };
@@ -1482,6 +1505,9 @@ impl Hooks for Mod {
             right.z * forward.x - right.x * forward.z,
             right.x * forward.y - right.y * forward.x,
         );
+        for (at, way) in ghosts {
+            draw_ghost(host, event.draw, at, way, right, up);
+        }
         for s in shots.values() {
             if s.laser == laser::NONE {
                 if s.form == form::NEEDLE && s.count >= 0 {
@@ -1522,6 +1548,7 @@ impl Hooks for Mod {
             murasa::tick(host, &mut drawn);
             yuyuko::tick(host, &mut drawn);
             wrench::tick(host, &mut drawn);
+            youmu::tick(host, &mut drawn);
             props::tell(host, &drawn);
         }
         tome::tick(host);
@@ -1539,6 +1566,10 @@ impl Hooks for Mod {
     /// lands while the mob is in the air; any other hammer hit within the first's 10 ticks is held off.
     fn living_incoming_damage(&self, _: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
         if seiga::spared(event.entity as u32, event.source.causing as u32) {
+            return Flow::Cancel;
+        }
+        // Youmu shrugs off the first hits mobs land.
+        if youmu::voids(event.entity as u32, event.source.causing, event.source.damage_type, event.container.new_damage()) {
             return Flow::Cancel;
         }
         if combo::is_hammer(event.weapon) && event.source.causing != 0 && event.source.direct == event.source.causing {
@@ -1571,6 +1602,7 @@ impl Hooks for Mod {
         murasa::forget();
         yuyuko::forget();
         wrench::forget();
+        youmu::forget();
         props::forget();
         torch::clear();
     }

@@ -1,5 +1,6 @@
 //! What the server tells every client to draw that is neither shot nor entity: Murasa's anchor on
-//! its chain, Yuyuko's cherry tree, and Nitori's summoned cells. The tree is only drawn: no block of the world is touched.
+//! its chain, Yuyuko's cherry tree, Nitori's summoned cells, and
+//! Youmu's phantom half. The tree is only drawn: no block of the world is touched.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -24,6 +25,8 @@ pub enum Drawn {
     Tree { owner: u32, at: V3 },
     /// `beam`: from it to what its laser strikes now, or nothing.
     Cell { owner: u32, at: V3, beam: V3 },
+    /// `way`: how it flew this tick.
+    Ghost { owner: u32, at: V3, way: V3 },
 }
 
 fn encode(what: &[Drawn]) -> Vec<u8> {
@@ -33,6 +36,7 @@ fn encode(what: &[Drawn]) -> Vec<u8> {
             Drawn::Anchor { owner, at, way } => (1u8, owner, at, way),
             Drawn::Tree { owner, at } => (2, owner, at, V3::ZERO),
             Drawn::Cell { owner, at, beam } => (3, owner, at, beam),
+            Drawn::Ghost { owner, at, way } => (4, owner, at, way),
         };
         out.push(kind);
         out.extend(owner.to_le_bytes());
@@ -66,6 +70,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Drawn>> {
                 1 => Some(Drawn::Anchor { owner, at, way }),
                 2 => Some(Drawn::Tree { owner, at }),
                 3 => Some(Drawn::Cell { owner, at, beam: way }),
+                4 => Some(Drawn::Ghost { owner, at, way }),
                 _ => None,
             }
         })
@@ -123,6 +128,7 @@ struct Eyes {
     anchors: Vec<Seen>,
     trees: Vec<V3>,
     cells: Vec<Seen>,
+    ghosts: Vec<Seen>,
     turned: f32,
     models: HashMap<&'static str, ModelRef>,
 }
@@ -141,6 +147,7 @@ pub fn clear() {
         e.anchors.clear();
         e.trees.clear();
         e.cells.clear();
+        e.ghosts.clear();
     }
 }
 
@@ -165,9 +172,13 @@ pub fn client_tick(host: &dyn ClientHost) {
     for c in &mut e.cells {
         c.was = c.at;
     }
+    for g in &mut e.ghosts {
+        g.was = g.at;
+    }
     if let Some(news) = e.news.take() {
         let old = std::mem::take(&mut e.anchors);
         let cells = std::mem::take(&mut e.cells);
+        let ghosts = std::mem::take(&mut e.ghosts);
         e.trees.clear();
         for d in news {
             match d {
@@ -179,6 +190,10 @@ pub fn client_tick(host: &dyn ClientHost) {
                 Drawn::Cell { owner, at, beam } => {
                     let was = cells.iter().find(|o| o.owner == owner).map_or(at, |o| o.at);
                     e.cells.push(Seen { owner, was, at, way: beam, hand: None });
+                }
+                Drawn::Ghost { owner, at, way } => {
+                    let was = ghosts.iter().find(|o| o.owner == owner).map_or(at, |o| o.at);
+                    e.ghosts.push(Seen { owner, was, at, way, hand: None });
                 }
             }
         }
@@ -259,6 +274,11 @@ pub fn tree() -> (Vec<[i32; 3]>, Vec<[i32; 3]>) {
 
 static TREE: LazyLock<(Vec<[i32; 3]>, Vec<[i32; 3]>)> = LazyLock::new(tree);
 
+/// Where each phantom half is now, and the way it flies.
+pub fn ghosts(partial: f32) -> Vec<(V3, V3)> {
+    EYES.lock().map(|e| e.ghosts.iter().map(|g| (g.was.lerp(g.at, f64::from(partial)), g.way)).collect()).unwrap_or_default()
+}
+
 pub fn draw(host: &dyn ClientHost, out: &mut dyn WorldDrawContext, partial: f32) {
     let Ok(e) = EYES.lock() else { return };
     let part = f64::from(partial);
@@ -322,6 +342,7 @@ mod tests {
             Drawn::Anchor { owner: 7, at: v3(1.5, -60.25, 3e6), way: v3(0.0, -1.0, 0.5) },
             Drawn::Tree { owner: 9, at: v3(-4.0, 70.0, 12.0) },
             Drawn::Cell { owner: 30, at: v3(8.0, 71.5, 12.0), beam: v3(-2.0, 0.5, 0.0) },
+            Drawn::Ghost { owner: 4, at: v3(8.0, 71.5, -12.0), way: v3(0.5, 0.0, 0.25) },
         ];
         assert_eq!(decode(&encode(&all)).unwrap(), all);
         assert_eq!(decode(&[]).unwrap(), []);

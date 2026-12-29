@@ -1,8 +1,8 @@
 //! Seija turns things over (Lunatic's Magic page asks for each spell with its tag):
 //! - Reverse Needle: needles (`signature` fires them) that turn what they hit upside down. It floats
 //!   up for as long as it is, then falls back down.
-//! - Turnabout: she turns herself over and falls up, and walks on the ceiling. Blows and falls do
-//!   four tenths of their harm to her. Cast again, she comes the right way up and floats down.
+//! - Turnabout: she turns herself over and falls up, and walks on the ceiling. Falls do four
+//!   tenths of their harm to her, and blows nine. Cast again, she comes the right way up and floats down.
 //!
 //! The client draws what is turned over upside down: the server tells it who is ([`PAYLOAD`]), and
 //! `mixins/turned.rs` draws them so.
@@ -22,7 +22,9 @@ pub const TURN_TAG: &str = "thkaguyamod.seija_turn";
 pub const PAYLOAD: &str = "thkaguyamod_native:turned";
 
 const TURNED_TICKS: u64 = 60;
-const HARM: f32 = 0.4;
+/// What is left of a fall's harm to her, and of anything else's.
+const FALL_HARM: f32 = 0.4;
+const HARM: f32 = 0.9;
 /// A food point.
 const HUNGER: i32 = 8;
 /// With no ceiling this far up, she comes back.
@@ -89,7 +91,11 @@ pub fn hit(host: &mut dyn ServerHost, shot: u32, victim: u32) {
 pub fn harm(victim: u32, kind: &str, amount: f32) -> f32 {
     let over = !matches!(kind, "minecraft:generic_kill" | "minecraft:out_of_world")
         && STATE.lock().is_ok_and(|s| s.up.values().any(|u| u.entity == victim) || s.down.values().any(|d| d.entity == victim));
-    if over { amount * HARM } else { amount }
+    match kind {
+        _ if !over => amount,
+        "minecraft:fall" | "minecraft:fly_into_wall" => amount * FALL_HARM,
+        _ => amount * HARM,
+    }
 }
 
 fn turn(host: &mut dyn ServerHost, entity: u32, over: bool) -> bool {
@@ -276,10 +282,10 @@ mod tests {
     }
 
     #[test]
-    fn blows_do_four_tenths_to_her_alone_and_a_kill_kills() {
+    fn falls_do_four_tenths_and_blows_nine_to_her_alone_and_a_kill_kills() {
         STATE.lock().unwrap().up.insert(7, Up { entity: 9071, dimension: String::new(), from: 0.0, was: 0.0 });
         assert_eq!(harm(9071, "minecraft:fall", 10.0), 4.0);
-        assert_eq!(harm(9071, "minecraft:player_attack", 5.0), 2.0);
+        assert_eq!(harm(9071, "minecraft:player_attack", 5.0), 4.5);
         assert_eq!(harm(9071, "minecraft:generic_kill", 10.0), 10.0);
         assert_eq!(harm(9072, "minecraft:fall", 10.0), 10.0);
     }

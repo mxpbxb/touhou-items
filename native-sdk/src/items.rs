@@ -678,7 +678,7 @@ pub fn release(host: &mut dyn ServerHost, item: &str, entity: Option<i32>, time_
             kick(host, flat * 1.5 + v3(0.0, 0.15, 0.0));
         }
         // Youmu's long sword: a longer charge, a longer dash.
-        "roukanken" if held >= 3 => {
+        "roukanken" if held >= 3 && !server.as_ref().is_some_and(|p| crate::youmu::clicked(host, p, name, held)) => {
             let far = f64::from(held.min(20)) * 0.15;
             kick(host, flat * far + v3(0.0, 0.2, 0.0));
         }
