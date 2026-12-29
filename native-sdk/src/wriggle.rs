@@ -21,6 +21,8 @@ pub const GATHER_TAG: &str = "thkaguyamod.wriggle_gather";
 pub const FIRE_TAG: &str = "thkaguyamod.wriggle_fire";
 const HER_TAG: &str = "lunatic.character.Wriggle_Nightbug";
 const ALL_TAG: &str = "lunatic.all_characters";
+/// Lent her passives, or one of her spells, by an operator's command.
+const LENT_TAGS: [&str; 3] = ["lunatic.passive.wriggle_nightbug", "lunatic.lent_spell.gather_bugs", "lunatic.lent_spell.night_bug_storm"];
 
 /// Those that come of themselves, and how often one does.
 const COMPANY: usize = 3;
@@ -314,7 +316,7 @@ pub fn tick(host: &mut dyn ServerHost) {
         let me = p.entity_id as u32;
         let tags = host.entity(me).and_then(|e| e.tags(host)).unwrap_or_default();
         let on = |tag: &str| tags.iter().any(|t| t == tag);
-        let hers = on(HER_TAG) || on(ALL_TAG);
+        let hers = on(HER_TAG) || on(ALL_TAG) || LENT_TAGS.iter().any(|t| on(t));
         let (asked, fired) = (on(GATHER_TAG), on(FIRE_TAG));
         if !hers || p.health <= 0.0 || p.game_mode == 3 {
             if let Ok(mut s) = STATE.lock() {

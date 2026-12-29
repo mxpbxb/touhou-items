@@ -1,8 +1,10 @@
-//! Yukari's, Ran's, Remilia's, Flandre's, Letty's, Seija's, Nue's, Murasa's and Yuyuko's own danmaku spells (Lunatic's Magic page asks for one with its
+//! Yukari's, Ran's, Suwako's, Tenshi's, Remilia's, Flandre's, Letty's, Seija's, Nue's, Murasa's and Yuyuko's own danmaku spells (Lunatic's Magic page asks for one with its
 //! tag), after spells of theirs that no spell card here has:
 //! - Yukari's Barrier "Quadruple Barrier": four squares of talismans, one in another, spread from her.
 //! - Ran's Shiki Radiance "Princess Tenko -Illusion-": fox fires light one after another around her,
 //!   and each opens into a ring.
+//! - Suwako's great stone frog, that drops in front of her (`suwako`).
+//! - Tenshi's lava, that breaks out of the ground around her (`tenshi`).
 //! - Remilia's Scarlet Sign "Scarlet Meister": a wide sweep of great red shots, each trailing small ones.
 //! - Flandre's Taboo "Cranberry Trap": two rings around what she looks at close in on it.
 //! - Letty's "Winter Sign": rings of ice burst out all around her, and freeze as Cirno's do.
@@ -32,7 +34,9 @@ pub const SEED_TAG: &str = "thkaguyamod.nue_fire";
 pub const WAVE_TAG: &str = "thkaguyamod.murasa_fire";
 pub const BUTTERFLY_TAG: &str = "thkaguyamod.yuyuko_fire";
 pub const TENKO_TAG: &str = "thkaguyamod.ran_fire";
-const TAGS: [&str; 9] = [TENKO_TAG, BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
+pub const FROG_TAG: &str = "thkaguyamod.suwako_frog";
+pub const LAVA_TAG: &str = "thkaguyamod.tenshi_lava";
+const TAGS: [&str; 11] = [FROG_TAG, LAVA_TAG, TENKO_TAG, BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
 
 /// A cast costs a level of experience (VEXP first, at double) and a food point.
 const TENTHS: u32 = 20;
@@ -221,6 +225,14 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
         BARRIER_TAG => {
             crate::fire_now(&p.dimension, me, |f| barrier(f, feet, p.yaw, boost));
             ("minecraft:entity.evoker.cast_spell", 0.7)
+        }
+        FROG_TAG => {
+            crate::suwako::drop_frog(host, p, boost);
+            ("minecraft:entity.frog.long_jump", 0.6)
+        }
+        LAVA_TAG => {
+            crate::tenshi::erupt(host, p, boost);
+            ("minecraft:entity.generic.explode", 0.6)
         }
         TENKO_TAG => {
             let middle = feet + v3(0.0, f64::from(p.eye_height) * 0.6, 0.0);

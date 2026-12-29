@@ -1,11 +1,14 @@
 //! What the server tells every client to draw that is neither shot nor entity: Murasa's anchor on
-//! its chain, Yuyuko's cherry tree, Nitori's summoned cells, and
-//! Youmu's phantom half. The tree is only drawn: no block of the world is touched.
+//! its chain, Yuyuko's cherry tree, Nitori's summoned cells, Youmu's phantom half, Suwako's ring and
+//! stone frog, Tenshi's drill and Iku's ribbon. The tree is only drawn: no block of the world is touched.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use mod_api::{ClientHost, Identifier, LightCoords, LightLayer, ModelInstance, ModelRef, Overlay, ServerHost, WorldDepth, WorldDrawContext, WorldLine};
+use mod_api::{
+    ClientHost, Identifier, LightCoords, LightLayer, ModelInstance, ModelRef, Overlay, ParticleKey, ParticleOptions, ServerHost, WorldDepth, WorldDrawContext, WorldLine,
+    WorldQuad,
+};
 
 use crate::rt::cross;
 use crate::sdk::SpellHost;
@@ -16,7 +19,45 @@ const ANCHOR_MODEL: &str = "thkaguyamod:item/murasa_anchor";
 const LOG_MODEL: &str = "minecraft:block/cherry_log";
 const LEAF_MODEL: &str = "minecraft:block/cherry_leaves";
 const CELL_MODEL: &str = "thkaguyamod:block/orange_kappa_cell";
-pub const MODELS: [&str; 4] = [ANCHOR_MODEL, LOG_MODEL, LEAF_MODEL, CELL_MODEL];
+const RING_MODEL: &str = "thkaguyamod:item/suwako_iron_ring";
+const FROG_MODEL: &str = "thkaguyamod:item/stone_frog";
+const DRILL_MODEL: &str = "thkaguyamod:item/tenshi_keystone_drill";
+pub const MODELS: [&str; 7] = [ANCHOR_MODEL, LOG_MODEL, LEAF_MODEL, CELL_MODEL, RING_MODEL, FROG_MODEL, DRILL_MODEL];
+
+/// What needs no more than a place and a way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Thing {
+    /// Suwako's, spinning flat.
+    Ring,
+    /// It stands on `at` and looks along `way`.
+    Frog,
+    /// Its point goes along `way`.
+    Drill,
+    /// From its owner's hand to `at`; `way` is how far its middle bows out.
+    Whip,
+}
+
+const THINGS: [Thing; 4] = [Thing::Ring, Thing::Frog, Thing::Drill, Thing::Whip];
+
+/// The particles the weapons here puff, found once as the mod starts.
+const PUFFS: [&str; 7] = ["minecraft:poof", "minecraft:crit", "minecraft:lava", "minecraft:flame", "minecraft:gust", "minecraft:electric_spark", "minecraft:cloud"];
+static PUFF: LazyLock<Mutex<HashMap<&'static str, ParticleKey>>> = LazyLock::new(Default::default);
+
+pub fn register(r: &mut dyn mod_api::Registrar) {
+    if let Ok(mut p) = PUFF.lock() {
+        for id in PUFFS {
+            p.insert(id, r.particle_key(id));
+        }
+    }
+}
+
+/// `count` of a particle about `at`.
+pub fn puff(host: &mut dyn ServerHost, dimension: &str, id: &str, at: V3, spread: f64, speed: f64, count: i32) {
+    let key = PUFF.lock().ok().and_then(|p| p.get(id).cloned());
+    if let (Some(level), Some(key)) = (host.level(dimension), key) {
+        level.send_particles(host, &ParticleOptions::simple(key), None, at.array(), [spread; 3], speed, count);
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Drawn {
@@ -27,6 +68,7 @@ pub enum Drawn {
     Cell { owner: u32, at: V3, beam: V3 },
     /// `way`: how it flew this tick.
     Ghost { owner: u32, at: V3, way: V3 },
+    Thing { what: Thing, owner: u32, at: V3, way: V3 },
 }
 
 fn encode(what: &[Drawn]) -> Vec<u8> {
@@ -37,6 +79,7 @@ fn encode(what: &[Drawn]) -> Vec<u8> {
             Drawn::Tree { owner, at } => (2, owner, at, V3::ZERO),
             Drawn::Cell { owner, at, beam } => (3, owner, at, beam),
             Drawn::Ghost { owner, at, way } => (4, owner, at, way),
+            Drawn::Thing { what, owner, at, way } => (5 + what as u8, owner, at, way),
         };
         out.push(kind);
         out.extend(owner.to_le_bytes());
@@ -71,7 +114,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Drawn>> {
                 2 => Some(Drawn::Tree { owner, at }),
                 3 => Some(Drawn::Cell { owner, at, beam: way }),
                 4 => Some(Drawn::Ghost { owner, at, way }),
-                _ => None,
+                n => THINGS.get(usize::from(n).checked_sub(5)?).map(|what| Drawn::Thing { what: *what, owner, at, way }),
             }
         })
         .collect()
@@ -129,6 +172,7 @@ struct Eyes {
     trees: Vec<V3>,
     cells: Vec<Seen>,
     ghosts: Vec<Seen>,
+    things: Vec<(Thing, Seen, V3)>,
     turned: f32,
     models: HashMap<&'static str, ModelRef>,
 }
@@ -148,6 +192,7 @@ pub fn clear() {
         e.trees.clear();
         e.cells.clear();
         e.ghosts.clear();
+        e.things.clear();
     }
 }
 
@@ -175,10 +220,15 @@ pub fn client_tick(host: &dyn ClientHost) {
     for g in &mut e.ghosts {
         g.was = g.at;
     }
+    for (_, t, was) in &mut e.things {
+        t.was = t.at;
+        *was = t.way;
+    }
     if let Some(news) = e.news.take() {
         let old = std::mem::take(&mut e.anchors);
         let cells = std::mem::take(&mut e.cells);
         let ghosts = std::mem::take(&mut e.ghosts);
+        let things = std::mem::take(&mut e.things);
         e.trees.clear();
         for d in news {
             match d {
@@ -195,10 +245,18 @@ pub fn client_tick(host: &dyn ClientHost) {
                     let was = ghosts.iter().find(|o| o.owner == owner).map_or(at, |o| o.at);
                     e.ghosts.push(Seen { owner, was, at, way, hand: None });
                 }
+                Drawn::Thing { what, owner, at, way } => {
+                    // One that was far off a moment ago is another.
+                    let before = things.iter().find(|(w, s, _)| *w == what && s.owner == owner && (s.at - at).length() < 8.0);
+                    let (was, turned) = before.map_or((at, way), |(_, s, _)| (s.at, s.way));
+                    e.things.push((what, Seen { owner, was, at, way, hand: before.and_then(|b| b.1.hand) }, turned));
+                }
             }
         }
     }
-    for a in &mut e.anchors {
+    let e = &mut *e;
+    let whips = e.things.iter_mut().filter(|t| t.0 == Thing::Whip).map(|t| &mut t.1);
+    for a in e.anchors.iter_mut().chain(whips) {
         let now = host.entity(a.owner).and_then(|p| {
             let at = V3::from_array(p.position(host)?);
             let yaw = f64::from(p.rotation(host)?[0]).to_radians();
@@ -230,6 +288,54 @@ fn turn(way: V3) -> [f32; 12] {
         out[4 * i..4 * i + 4].copy_from_slice(&r);
     }
     out
+}
+
+/// A model with its own axes laid along `x`, `y` and `z`, and its point `pivot` on the place it is drawn at.
+fn laid(x: V3, y: V3, z: V3, pivot: V3, scale: f64) -> [f32; 12] {
+    let row = |a: f64, b: f64, c: f64| [a, b, c, -(a * pivot.x + b * pivot.y + c * pivot.z)].map(|v| (v * scale) as f32);
+    let mut out = [0.0; 12];
+    for (i, r) in [row(x.x, y.x, z.x), row(x.y, y.y, z.y), row(x.z, y.z, z.z)].into_iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&r);
+    }
+    out
+}
+
+/// How a ring, a frog or a drill that goes `way` lies, `spin` around.
+fn lies(what: Thing, way: V3, spin: f64) -> [f32; 12] {
+    let (sin, cos) = spin.sin_cos();
+    let up = v3(0.0, 1.0, 0.0);
+    match what {
+        Thing::Frog => {
+            let ahead = v3(way.x, 0.0, way.z);
+            let ahead = if ahead.length() > 1e-6 { ahead.normalize() } else { v3(0.0, 0.0, -1.0) };
+            laid(cross(up, -ahead), up, -ahead, v3(0.5, 0.0, 0.6875), 6.0)
+        }
+        Thing::Drill => {
+            let y = if way.length() > 1e-6 { way.normalize() } else { v3(0.0, -1.0, 0.0) };
+            let x = cross(if y.y.abs() < 0.95 { up } else { v3(1.0, 0.0, 0.0) }, y).normalize();
+            let z = cross(x, y);
+            laid(x * cos + z * sin, y, z * cos - x * sin, v3(0.5, 0.5, 0.5), 1.0)
+        }
+        _ => laid(v3(cos, 0.0, sin), v3(-sin, 0.0, cos), v3(0.0, -1.0, 0.0), v3(0.5, 0.5, 0.5), 1.2),
+    }
+}
+
+/// The ribbon's middle line from the hand to its end, and which way it is wide.
+fn ribbon(from: V3, to: V3, bow: V3) -> Vec<(V3, V3)> {
+    const PARTS: u32 = 20;
+    let along = to - from;
+    let wide = {
+        let up = v3(0.0, 1.0, 0.0);
+        let side = cross(along, up);
+        if side.length() > 1e-6 { cross(side.normalize(), along.normalize()) } else { v3(1.0, 0.0, 0.0) }
+    };
+    (0..=PARTS)
+        .map(|i| {
+            let t = f64::from(i) / f64::from(PARTS);
+            let ripple = wide * ((t * 11.0).sin() * 0.12 * t * (1.0 - t) * 4.0);
+            (from + along * t + bow * (4.0 * t * (1.0 - t)) + ripple, wide * (0.05 + 0.07 * t))
+        })
+        .collect()
 }
 
 /// Half a block's cube about its middle, turned by `a`.
@@ -315,6 +421,35 @@ pub fn draw(host: &dyn ClientHost, out: &mut dyn WorldDrawContext, partial: f32)
             ]);
         }
     }
+    for (what, t, was) in &e.things {
+        let (at, way) = (t.was.lerp(t.at, part), was.lerp(t.way, part));
+        let id = match what {
+            Thing::Ring => RING_MODEL,
+            Thing::Frog => FROG_MODEL,
+            Thing::Drill => DRILL_MODEL,
+            Thing::Whip => {
+                let Some((was, now)) = t.hand else { continue };
+                let line = ribbon(was.lerp(now, part), at, way);
+                let quads: Vec<WorldQuad> = line
+                    .windows(2)
+                    .enumerate()
+                    .map(|(i, w)| {
+                        let ((a, wa), (b, wb)) = (w[0], w[1]);
+                        let tint = if i % 2 == 0 { 0xFFD8_2A30 } else { 0xFFC0_1E26 };
+                        WorldQuad::new([(a + wa).array(), (a - wa).array(), (b - wb).array(), (b + wb).array()], tint, WorldDepth::Tested)
+                    })
+                    .collect();
+                let _ = out.quads(&quads);
+                continue;
+            }
+        };
+        if let Some(model) = e.models.get(id) {
+            let spin = f64::from(e.turned + 0.06 * partial) * 12.0;
+            let shade = light(host, at + v3(0.0, 0.3, 0.0));
+            let one = ModelInstance::new(at.array(), lies(*what, way, spin), 0xFFFF_FFFF, shade, Overlay::NONE);
+            let _ = out.draw_model_instances(*model, &[one]);
+        }
+    }
     for at in &e.trees {
         let shade = light(host, *at + v3(0.0, 12.0, 0.0));
         for (id, blocks) in [(LOG_MODEL, &TREE.0), (LEAF_MODEL, &TREE.1)] {
@@ -343,6 +478,8 @@ mod tests {
             Drawn::Tree { owner: 9, at: v3(-4.0, 70.0, 12.0) },
             Drawn::Cell { owner: 30, at: v3(8.0, 71.5, 12.0), beam: v3(-2.0, 0.5, 0.0) },
             Drawn::Ghost { owner: 4, at: v3(8.0, 71.5, -12.0), way: v3(0.5, 0.0, 0.25) },
+            Drawn::Thing { what: Thing::Ring, owner: 4, at: v3(8.0, 71.5, -12.0), way: v3(0.5, 0.0, 0.25) },
+            Drawn::Thing { what: Thing::Whip, owner: 5, at: v3(8.0, 71.5, -12.0), way: v3(0.5, 0.0, 0.25) },
         ];
         assert_eq!(decode(&encode(&all)).unwrap(), all);
         assert_eq!(decode(&[]).unwrap(), []);
@@ -359,6 +496,27 @@ mod tests {
             let ring = put(v3(PIVOT.x, RING, PIVOT.z));
             assert!((ring + way * ((RING - PIVOT.y) * SCALE)).length() < 1e-5, "{ring:?}");
         }
+    }
+
+    #[test]
+    fn things_lie_as_they_go() {
+        let to = |t: [f32; 12], p: V3| {
+            let t = t.map(f64::from);
+            v3(t[0] * p.x + t[1] * p.y + t[2] * p.z + t[3], t[4] * p.x + t[5] * p.y + t[6] * p.z + t[7], t[8] * p.x + t[9] * p.y + t[10] * p.z + t[11])
+        };
+        let way = v3(0.6, 0.0, -0.8);
+        for what in [Thing::Ring, Thing::Frog, Thing::Drill] {
+            let t = lies(what, way, 0.7);
+            let o = to(t, V3::ZERO);
+            let (x, y, z) = (to(t, v3(1.0, 0.0, 0.0)) - o, to(t, v3(0.0, 1.0, 0.0)) - o, to(t, v3(0.0, 0.0, 1.0)) - o);
+            assert!((cross(x, y).normalize() - z.normalize()).length() < 1e-5, "{what:?} is not mirrored");
+        }
+        let nose = to(lies(Thing::Frog, way, 0.7), v3(0.5, 0.0, 0.1875));
+        assert!((nose.normalize() - way).length() < 1e-5, "it looks ahead: {nose:?}");
+        let point = to(lies(Thing::Drill, way, 0.7), v3(0.5, 1.0, 0.5));
+        assert!((point.normalize() - way).length() < 1e-5);
+        let line = ribbon(V3::ZERO, v3(5.0, 0.0, 0.0), v3(0.0, 0.0, 1.0));
+        assert!(line[0].0.length() < 1e-9 && (line[20].0 - v3(5.0, 0.0, 0.0)).length() < 1e-9 && line[10].0.z > 0.9);
     }
 
     #[test]

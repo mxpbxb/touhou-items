@@ -456,4 +456,7 @@ pub(crate) const ITEMS: &[&str] = &[
     "thkaguyamod:youkai_book",
     "thkaguyamod:yuuka_parasol",
     "thkaguyamod:yuyuko_fan",
+    "thkaguyamod:suwako_iron_ring",
+    "thkaguyamod:tenshi_keystone_drill",
+    "thkaguyamod:iku_ribbon",
 ];

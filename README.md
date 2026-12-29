@@ -93,7 +93,9 @@ Wriggle's bees, butterflies and moths wear Forestry's textures (SirSengir and co
 GNU LGPL v3. Her fireflies, cicadas and fire beetles are Twilight Forest's (Benimatic and the
 Twilight Forest team), all rights reserved, used with permission; her caterpillars and grubs are Minecraft's endermite, recoloured. Kogasa's
 Parasol is Yuuka's, in blue, and Ran's Shikigami Card is Touhou Little Maid's red fox scroll
-(CC BY-NC-SA 4.0).
+(CC BY-NC-SA 4.0). Suwako's Iron Ring is Twilight Forest's, and the stone frog of her spell is
+Quark's, recoloured (CC BY-NC-SA 3.0). Iku's Ribbon is Botania's (Botania License), and her
+lightning's sound is Vault Hunters' (all rights reserved, used with permission).
 
 The native mod (`native/`) is built by the Horizon launcher (`native-build`), pinned to one Horizon
 revision.

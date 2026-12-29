@@ -109,7 +109,11 @@ fn turned(way: V3, want: V3, most: f64) -> V3 {
 }
 
 fn pays(host: &mut dyn ServerHost, p: &Caster, levels: f32) -> bool {
-    if p.game_mode == 1 || crate::gun::pay(host, p, levels) {
+    if p.game_mode == 1 {
+        return true;
+    }
+    if crate::gun::pay(host, p, levels) {
+        crate::seiga::hunger(host, p, 1);
         return true;
     }
     if cooled(p.uuid, "ran_xp", Duration::from_secs(2)) {

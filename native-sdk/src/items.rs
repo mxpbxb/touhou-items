@@ -215,6 +215,7 @@ pub fn hurt_enemy(host: &mut dyn ServerHost, item: &str, target: u32, kind: &str
     };
     let me = p.entity_id as u32;
     match name {
+        "tenshi_keystone_drill" => crate::tenshi::stabbed(host, &p),
         // Sets what it cuts alight for three to five seconds.
         "laevateinn" => {
             let ticks = 60 + crate::roll(41) as i16;
@@ -507,11 +508,21 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
             crate::yuyuko::fan(host, &p, from, look, me);
             Flow::Cancel
         }
-        // Rain off her umbrella.
+        "suwako_iron_ring" => {
+            crate::suwako::shoot(host, &p);
+            Flow::Cancel
+        }
+        // Thrown at the ground, or else held out (`tenshi`).
+        "tenshi_keystone_drill" if crate::tenshi::used(host, &p) => Flow::Cancel,
+        "iku_ribbon" => {
+            crate::iku::wind(host, &p);
+            Flow::Cancel
+        }
         "ran_shikigami_card" => {
             crate::ran::great(host, &p);
             Flow::Cancel
         }
+        // Rain off her umbrella.
         "kogasa_parasol" => {
             if !cooled(p.uuid, "kogasa", Duration::from_millis(900)) {
                 return Flow::Cancel;

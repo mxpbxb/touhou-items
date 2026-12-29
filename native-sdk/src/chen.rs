@@ -70,6 +70,10 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
         }
         return;
     }
+    // Saturation too, a little every other second of it.
+    if p.game_mode != 1 && now % 40 < 4 {
+        crate::seiga::hunger(host, p, 1);
+    }
     let me = p.entity_id as u32;
     let boost = pe_boost(host, me);
     // From her left hand.

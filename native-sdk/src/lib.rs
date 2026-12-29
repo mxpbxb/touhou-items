@@ -49,6 +49,10 @@ mod yoshika;
 mod bugs;
 mod wriggle;
 mod chen;
+mod dive;
+mod iku;
+mod suwako;
+mod tenshi;
 mod ran;
 
 use std::collections::HashMap;
@@ -1251,18 +1255,23 @@ impl ItemPart for TouhouItem {
         Some(declare(host, &player, event.hand, event.stack, 1.0))
     }
 
-    /// The attack key throws Sakuya's knives in a spread, and Murasa's anchor, and sends Ran's shikigami.
+    /// The attack key throws Sakuya's knives in a spread, and Murasa's anchor and
+    /// Suwako's ring, sends Ran's shikigami, and lashes Iku's ribbon.
     fn on_entity_swing(&self, host: HostSide<'_>, event: &mut mod_api::OnEntitySwingEvent<'_>) -> Flow {
         if let HostSide::Server(host) = host
             && event.hand == mod_api::Hand::Main
             && let item = event.stack.item().id(host)
-            && (item == sakuya::KNIVES || item == murasa::ANCHOR || item == ran::CARD)
+            && (item == sakuya::KNIVES || item == murasa::ANCHOR || item == ran::CARD || item == suwako::RING || item == iku::RIBBON)
             && let Some(p) = host.casters().into_iter().find(|p| Some(p.entity_id) == event.entity)
         {
             if item == murasa::ANCHOR {
                 murasa::swing(host, &p);
             } else if item == ran::CARD {
                 ran::seekers(host, &p);
+            } else if item == suwako::RING {
+                suwako::throw(host, &p);
+            } else if item == iku::RIBBON {
+                iku::lash(host, &p);
             } else {
                 sakuya::throw(host, &p, true);
             }
@@ -1301,6 +1310,9 @@ impl ItemPart for TouhouItem {
         let lines: &[&str] = match event.stack.item().id(host).as_str() {
             "thkaguyamod:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
             "thkaguyamod:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
+            suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],
+            tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],
+            iku::RIBBON => &["Attack: lash out; its end stings most, and the third lash hardest", "Use: wind, and a gust that lifts you"],
             ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes"],
             murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
             yuyuko::FAN => {
@@ -1356,6 +1368,18 @@ impl mod_api::IPayloadHandler for Swarms {
     fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
         if context.client_host().is_ok() {
             bugs::receive(&bytes.0);
+        }
+        Ok(())
+    }
+}
+
+/// The server's word that this player swims through the ground, or no longer does.
+struct Dive;
+
+impl mod_api::IPayloadHandler for Dive {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            dive::receive(&bytes.0);
         }
         Ok(())
     }
@@ -1439,12 +1463,14 @@ impl Hooks for Mod {
             .play_to_client(mod_api::PayloadId(nue::PAYLOAD.into()), Some(std::sync::Arc::new(FooledEyes)))
             .play_to_client(mod_api::PayloadId(props::PAYLOAD.into()), Some(std::sync::Arc::new(Props)))
             .play_to_client(mod_api::PayloadId(bugs::PAYLOAD.into()), Some(std::sync::Arc::new(Swarms)))
+            .play_to_client(mod_api::PayloadId(dive::PAYLOAD.into()), Some(std::sync::Arc::new(Dive)))
             .play_to_client(mod_api::PayloadId(chen::MAY.into()), Some(std::sync::Arc::new(ChenMay)))
             .play_to_server(mod_api::PayloadId(chen::CLICK.into()), std::sync::Arc::new(ChenClick));
         let unseen = r.block_key("minecraft:structure_void");
         r.block_part(unseen, nue::Unseen);
         combo::register(r);
         meiling::register(r);
+        props::register(r);
         yuyuko::register(r);
         for &id in sdk::ITEMS {
             let key = r.item_key(id);
@@ -1530,6 +1556,7 @@ impl Hooks for Mod {
         nue::client_tick(host);
         props::client_tick(host);
         bugs::client_tick(host);
+        dive::client_tick(host);
         if let Ok(mut shots) = CLIENT.lock() {
             shots.retain(|_, s| s.step());
         }
@@ -1544,6 +1571,7 @@ impl Hooks for Mod {
         props::clear();
         bugs::clear();
         chen::client_clear();
+        dive::client_clear();
         if let Ok(mut shots) = CLIENT.lock() {
             shots.clear();
         }
@@ -1626,6 +1654,10 @@ impl Hooks for Mod {
             wriggle::tick(host);
             chen::tick(host);
             ran::tick();
+            dive::tick(host);
+            suwako::tick(host, &mut drawn);
+            tenshi::tick(host, &mut drawn);
+            iku::tick(host, &mut drawn);
             props::tell(host, &drawn);
         }
         tome::tick(host);
@@ -1692,6 +1724,10 @@ impl Hooks for Mod {
         wriggle::forget();
         chen::forget();
         ran::forget();
+        dive::forget();
+        suwako::forget();
+        tenshi::forget();
+        iku::forget();
         props::forget();
         torch::clear();
     }
