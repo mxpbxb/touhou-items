@@ -102,15 +102,15 @@ pub fn natives(dimension: &str, biome: &str, night: bool) -> &'static [u8] {
     if dimension == "minecraft:the_end" {
         &[ENDERMITE, GOZORA_AZURE]
     } else if dimension == "minecraft:the_nether" {
-        &[ATLAS_MOTH, POSTMAN]
+        &[FIRE_BEETLE, ATLAS_MOTH, POSTMAN]
     } else if any(&["lush_caves"]) {
         &[FIREFLY, EMERALD_PEACOCK, FIREFLY]
     } else if any(&["deep_dark", "caves"]) {
         &[SILVERFISH, FIREFLY]
     } else if any(&["swamp"]) {
-        if night { &[FIREFLY] } else { &[FIREFLY, EMERALD_PEACOCK, SPECKLED_WOOD] }
+        if night { &[FIREFLY] } else { &[FIREFLY, EMERALD_PEACOCK, CICADA] }
     } else if any(&["jungle"]) {
-        if night { &[FIREFLY, ATLAS_MOTH] } else { &[BLUE_MORPHO, POSTMAN, EMERALD_PEACOCK] }
+        if night { &[FIREFLY, ATLAS_MOTH] } else { &[BLUE_MORPHO, POSTMAN, EMERALD_PEACOCK, CICADA] }
     } else if any(&["desert", "badlands", "savanna"]) {
         if night { &[BRIMSTONE_MOTH, ATLAS_MOTH] } else { &[MONARCH, CITRUS_SWALLOW] }
     } else if any(&["snow", "frozen", "ice", "jagged", "grove"]) && !any(&["cherry"]) {
@@ -120,7 +120,7 @@ pub fn natives(dimension: &str, biome: &str, night: bool) -> &'static [u8] {
     } else if any(&["pale_garden"]) {
         &[ATLAS_MOTH, SPECKLED_WOOD]
     } else if any(&["forest", "taiga"]) && !any(&["flower"]) {
-        if night { &[FIREFLY, FIREFLY, BRIMSTONE_MOTH] } else { &[SPECKLED_WOOD, BEE, CITRUS_SWALLOW] }
+        if night { &[FIREFLY, FIREFLY, BRIMSTONE_MOTH] } else { &[SPECKLED_WOOD, BEE, CICADA, CITRUS_SWALLOW] }
     } else if night {
         &[FIREFLY, BRIMSTONE_MOTH]
     } else {
@@ -282,7 +282,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
             let up = (f.rng.float() - 0.5) * 10.0;
             let way = angle(p.yaw + aside, (p.pitch + up).clamp(-90.0, 90.0));
             let delay = (i as i32 % 4) * 2;
-            let bug = shot_full(form::BUG, *kind, 0.5, BUG_DAMAGE * boost, delay, delay + 50, 0);
+            let bug = shot_full(form::BUG + *kind / 16, *kind % 16, 0.5, BUG_DAMAGE * boost, delay, delay + 50, 0);
             f.shot(from, way, 0.0, 0.9, 1.4, 0.03, V3::ZERO, bug);
             for k in 1..=2 {
                 let trail = shot_full(form::SMALL, crate::items::color::GREEN, 0.2, TRAIL_DAMAGE * boost, delay + 2 * k, delay + 45, 0);
@@ -448,7 +448,7 @@ mod tests {
         for biome in ["minecraft:plains", "minecraft:swamp", "minecraft:jungle", "minecraft:snowy_plains", "minecraft:cherry_grove", "x:odd", ""] {
             for night in [false, true] {
                 let n = natives(over, biome, night);
-                assert!(!n.is_empty() && !n.contains(&8) && !n.contains(&9));
+                assert!(!n.is_empty() && !n.contains(&8) && !n.contains(&9) && n.iter().all(|k| *k <= bugs::FIRE_BEETLE));
             }
         }
         assert_eq!(natives(over, "minecraft:swamp", true), &[bugs::FIREFLY]);

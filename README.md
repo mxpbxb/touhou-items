@@ -90,7 +90,8 @@ Murasa's Anchor uses the anchor model and texture of Eureka! Ships (Valkyrien Sk
 Apache License 2.0 (`extra/LICENSE-Eureka.txt`).
 
 Wriggle's butterflies and moths wear Forestry's textures (SirSengir and contributors), under the
-GNU LGPL v3. Kogasa's Parasol is Yuuka's, in blue.
+GNU LGPL v3. Her fireflies, cicadas and fire beetles are Twilight Forest's (Benimatic and the
+Twilight Forest team), all rights reserved, used with permission. Kogasa's Parasol is Yuuka's, in blue.
 
 The native mod (`native/`) is built by the Horizon launcher (`native-build`), pinned to one Horizon
 revision.

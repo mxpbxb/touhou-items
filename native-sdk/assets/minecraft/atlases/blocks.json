@@ -30,10 +30,6 @@
     },
     {
       "type": "minecraft:single",
-      "resource": "minecraft:particle/firefly"
-    },
-    {
-      "type": "minecraft:single",
       "resource": "minecraft:entity/bee/bee"
     },
     {
@@ -83,6 +79,18 @@
     {
       "type": "minecraft:single",
       "resource": "thkaguyamod:entity/bug/brimstone_moth"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "thkaguyamod:entity/bug/firefly"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "thkaguyamod:entity/bug/cicada"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "thkaguyamod:entity/bug/fire_beetle"
     }
   ]
 }

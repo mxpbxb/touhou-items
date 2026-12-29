@@ -1535,10 +1535,10 @@ impl Hooks for Mod {
         let mut swarm = bugs::Batch::new();
         bugs::draw(host, &mut swarm, event.view.partial_tick, right, up);
         for s in shots.values() {
-            if s.form == form::BUG && s.count >= 0 {
+            if matches!(s.form, form::BUG | form::BUG_MORE) && s.count >= 0 {
                 let at = s.prev.lerp(s.pos, f64::from(event.view.partial_tick));
                 let time = f64::from(s.count) + f64::from(event.view.partial_tick) + f64::from(s.id % 64);
-                bugs::one(&mut swarm, s.color, at, s.motion, time, bugs::shade(host, at).max(0.6), right, up);
+                bugs::one(&mut swarm, s.color + 16 * (s.form - form::BUG), at, s.motion, time, bugs::shade(host, at).max(0.6), right, up);
                 continue;
             }
             if s.laser == laser::NONE {

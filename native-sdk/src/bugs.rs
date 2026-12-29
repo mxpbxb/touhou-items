@@ -1,7 +1,7 @@
 //! Wriggle's bugs on the client: the server says who has which (`wriggle`), and each client flies
 //! them round her itself, so a swarm costs one short message when it changes and no entity.
-//! Fireflies, bees, silverfish and endermites wear the game's own textures; butterflies and moths
-//! are Forestry's.
+//! Bees, silverfish and endermites wear the game's own textures; butterflies and moths are
+//! Forestry's, and fireflies, cicadas and fire beetles Twilight Forest's.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -28,10 +28,12 @@ pub const SPECKLED_WOOD: u8 = 12;
 pub const GOZORA_AZURE: u8 = 13;
 pub const ATLAS_MOTH: u8 = 14;
 pub const BRIMSTONE_MOTH: u8 = 15;
+// From 16 on, a shot of one is the next form.
+pub const CICADA: u8 = 16;
+pub const FIRE_BEETLE: u8 = 17;
 
-const LIGHT: &str = crate::LIGHT;
-pub const SPRITES: [&str; 14] = [
-    "minecraft:particle/firefly",
+pub const SPRITES: [&str; 16] = [
+    "thkaguyamod:entity/bug/firefly",
     "minecraft:entity/bee/bee",
     "minecraft:entity/silverfish/silverfish",
     "minecraft:entity/endermite/endermite",
@@ -45,12 +47,14 @@ pub const SPRITES: [&str; 14] = [
     "thkaguyamod:entity/bug/gozora_azure",
     "thkaguyamod:entity/bug/atlas_moth",
     "thkaguyamod:entity/bug/brimstone_moth",
+    "thkaguyamod:entity/bug/cicada",
+    "thkaguyamod:entity/bug/fire_beetle",
 ];
 
 fn sprite(kind: u8) -> &'static str {
     SPRITES[match kind {
         0..=7 => usize::from(kind),
-        10..=15 => usize::from(kind) - 2,
+        10..=17 => usize::from(kind) - 2,
         _ => 0,
     }]
 }
@@ -229,7 +233,7 @@ const ENDERMITE_PIECES: [([f32; 3], [f32; 2]); 4] = [
 ];
 
 fn crawls(kind: u8) -> bool {
-    matches!(kind, SILVERFISH | ENDERMITE)
+    matches!(kind, SILVERFISH | ENDERMITE | FIRE_BEETLE)
 }
 
 /// Draws a bug of `kind` at `at` going `way`; `time` in ticks moves its wings, `shade` is the light on it.
@@ -241,14 +245,54 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
     let axes = frame(way);
     let (f, r, u) = axes;
     match kind {
-        FIREFLY => {
-            // Its light comes and goes.
-            let glow = 0.5 + 0.5 * (time * 0.13).sin();
-            let half = 0.05 + 0.09 * glow;
-            let board = |h: f64| [at - right * h + up * h, at - right * h - up * h, at + right * h - up * h, at + right * h + up * h];
-            let alpha = (70.0 + 150.0 * glow) as u32;
-            quad(out, LIGHT, board(half), [0.0, 0.0, 8.0, 16.0], [16.0, 16.0], alpha << 24 | 0x00C8_FF3C);
-            quad(out, tex, board(0.022), [0.0, 0.0, 2.0, 2.0], [8.0, 8.0], 0xFFFF_FFFF);
+        FIREFLY | CICADA => {
+            let k = 0.022;
+            let sheet = [64.0, 32.0];
+            let firefly = kind == FIREFLY;
+            let argb = if firefly { 0xFFFF_FFFF } else { argb };
+            // Their heads are at the back of their boxes.
+            let turned = (-f, -r, u);
+            let tail = |z: f64, y: f64| at - f * (z * k) + u * (y * k);
+            cube(out, tex, tail(4.0, 0.0), turned, [4.0, 2.0, 6.0], [0.0, 11.0], sheet, k, argb);
+            cube(out, tex, tail(5.0, -0.5), turned, [2.0, 1.0, 8.0], [0.0, 0.0], sheet, k, argb);
+            let long = if firefly { 10.0 } else { 9.0 };
+            let legs = tail(5.0 - long * 0.5, -0.9);
+            let (side, front) = (r * (4.0 * k), f * (long * 0.5 * k));
+            let l = long as f32;
+            quad(out, tex, [legs + front - side, legs - front - side, legs - front + side, legs + front + side], [l, 21.0, l + 8.0, 21.0 + l], sheet, argb);
+            if firefly {
+                // Its light comes and goes.
+                let glow = 0.5 + 0.5 * (time * 0.13).sin();
+                let half = 0.07 + 0.08 * glow;
+                let c = tail(3.0, 0.0);
+                let alpha = (90.0 + 165.0 * glow) as u32;
+                quad(out, tex, [c - right * half + up * half, c - right * half - up * half, c + right * half - up * half, c + right * half + up * half], [30.0, 0.0, 40.0, 10.0], sheet, alpha << 24 | 0x00FF_FFFF);
+            } else {
+                for x in [-2.0, 2.0] {
+                    cube(out, tex, tail(-2.0, 1.0) + r * (x * k), turned, [2.0; 3], [20.0, 15.0], sheet, k, argb);
+                }
+                let buzz = 0.4 * (time * 2.3).sin();
+                cube(out, tex, tail(7.0, 1.7 + buzz), turned, [8.0, 1.0, 8.0], [20.0, 0.0], sheet, k, argb);
+            }
+        }
+        FIRE_BEETLE => {
+            let k = 0.016;
+            let sheet = [64.0, 32.0];
+            let mid = at + u * (4.0 * k);
+            cube(out, tex, mid + f * (11.0 * k) - u * k, axes, [8.0, 6.0, 6.0], [0.0, 0.0], sheet, k, argb);
+            cube(out, tex, mid + f * (4.5 * k), axes, [9.0, 8.0, 2.0], [0.0, 22.0], sheet, k, argb);
+            // Its rear end is a box stood on its face.
+            cube(out, tex, mid - f * (5.0 * k) - u * (4.0 * k), (-u, r, f), [12.0, 14.0, 9.0], [22.0, 9.0], sheet, k, argb);
+            for side in [-1.0, 1.0] {
+                for (i, z) in [4.0, 1.0, -4.0].into_iter().enumerate() {
+                    let step = (time * 0.9 + i as f64 * 2.1 + side).sin() * 0.25;
+                    let out_way = (r * side * 0.94 - u * 0.34 + f * (0.3 - 0.3 * i as f64 + step)).normalize();
+                    let along = cross(u, out_way * side).normalize();
+                    let middle = mid + r * (side * 4.0 * k) - u * (3.0 * k) + f * (z * k) + out_way * (4.0 * k);
+                    let right = out_way * side;
+                    cube(out, tex, middle + along * k, (along, right, cross(right, along)), [10.0, 2.0, 2.0], [40.0, 0.0], sheet, k, argb);
+                }
+            }
         }
         BEE => {
             let k = 0.024;
@@ -361,7 +405,7 @@ mod tests {
 
     #[test]
     fn every_bug_is_drawn_small_and_where_it_is() {
-        for kind in (0..=7).chain(10..=15) {
+        for kind in (0..=7).chain(10..=17) {
             let mut b = Batch::new();
             let at = v3(10.0, 64.0, -5.0);
             one(&mut b, kind, at, v3(1.0, 0.0, 0.2), 13.0, 1.0, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0));
