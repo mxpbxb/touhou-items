@@ -1,5 +1,5 @@
 //! What the server tells every client to draw that is neither shot nor entity: Murasa's anchor on
-//! its chain, and Yuyuko's cherry tree. The tree is only drawn: no block of the world is touched.
+//! its chain, Yuyuko's cherry tree, and Nitori's summoned cells. The tree is only drawn: no block of the world is touched.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -14,13 +14,16 @@ pub const PAYLOAD: &str = "thkaguyamod_native:props";
 const ANCHOR_MODEL: &str = "thkaguyamod:item/murasa_anchor";
 const LOG_MODEL: &str = "minecraft:block/cherry_log";
 const LEAF_MODEL: &str = "minecraft:block/cherry_leaves";
-pub const MODELS: [&str; 3] = [ANCHOR_MODEL, LOG_MODEL, LEAF_MODEL];
+const CELL_MODEL: &str = "thkaguyamod:block/orange_kappa_cell";
+pub const MODELS: [&str; 4] = [ANCHOR_MODEL, LOG_MODEL, LEAF_MODEL, CELL_MODEL];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Drawn {
     Anchor { owner: u32, at: V3, way: V3 },
     /// Its trunk stands on the block at `at`.
     Tree { owner: u32, at: V3 },
+    /// `beam`: from it to what its laser strikes now, or nothing.
+    Cell { owner: u32, at: V3, beam: V3 },
 }
 
 fn encode(what: &[Drawn]) -> Vec<u8> {
@@ -29,6 +32,7 @@ fn encode(what: &[Drawn]) -> Vec<u8> {
         let (kind, owner, at, way) = match *d {
             Drawn::Anchor { owner, at, way } => (1u8, owner, at, way),
             Drawn::Tree { owner, at } => (2, owner, at, V3::ZERO),
+            Drawn::Cell { owner, at, beam } => (3, owner, at, beam),
         };
         out.push(kind);
         out.extend(owner.to_le_bytes());
@@ -61,6 +65,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Drawn>> {
             match r[0] {
                 1 => Some(Drawn::Anchor { owner, at, way }),
                 2 => Some(Drawn::Tree { owner, at }),
+                3 => Some(Drawn::Cell { owner, at, beam: way }),
                 _ => None,
             }
         })
@@ -117,6 +122,8 @@ struct Eyes {
     news: Option<Vec<Drawn>>,
     anchors: Vec<Seen>,
     trees: Vec<V3>,
+    cells: Vec<Seen>,
+    turned: f32,
     models: HashMap<&'static str, ModelRef>,
 }
 
@@ -133,6 +140,7 @@ pub fn clear() {
         e.news = None;
         e.anchors.clear();
         e.trees.clear();
+        e.cells.clear();
     }
 }
 
@@ -150,11 +158,16 @@ pub fn baked(host: &dyn ClientHost) {
 
 pub fn client_tick(host: &dyn ClientHost) {
     let Ok(mut e) = EYES.lock() else { return };
+    e.turned = (e.turned + 0.06) % std::f32::consts::TAU;
     for a in &mut e.anchors {
         a.was = a.at;
     }
+    for c in &mut e.cells {
+        c.was = c.at;
+    }
     if let Some(news) = e.news.take() {
         let old = std::mem::take(&mut e.anchors);
+        let cells = std::mem::take(&mut e.cells);
         e.trees.clear();
         for d in news {
             match d {
@@ -163,6 +176,10 @@ pub fn client_tick(host: &dyn ClientHost) {
                     e.anchors.push(Seen { owner, was: before.map_or(at, |o| o.at), at, way, hand: before.and_then(|o| o.hand) });
                 }
                 Drawn::Tree { at, .. } => e.trees.push(at),
+                Drawn::Cell { owner, at, beam } => {
+                    let was = cells.iter().find(|o| o.owner == owner).map_or(at, |o| o.at);
+                    e.cells.push(Seen { owner, was, at, way: beam, hand: None });
+                }
             }
         }
     }
@@ -199,6 +216,14 @@ fn turn(way: V3) -> [f32; 12] {
     }
     out
 }
+
+/// Half a block's cube about its middle, turned by `a`.
+fn spun(a: f32) -> [f32; 12] {
+    let (s, c) = (a.sin() * CUBE, a.cos() * CUBE);
+    [c, 0.0, s, -(c + s) * 0.5, 0.0, CUBE, 0.0, -CUBE * 0.5, -s, 0.0, c, (s - c) * 0.5]
+}
+
+const CUBE: f32 = 0.5;
 
 fn light(host: &dyn ClientHost, at: V3) -> LightCoords {
     let pos = [at.x.floor() as i32, at.y.floor() as i32, at.z.floor() as i32];
@@ -255,6 +280,21 @@ pub fn draw(host: &dyn ClientHost, out: &mut dyn WorldDrawContext, partial: f32)
             .collect();
         let _ = out.lines(&links);
     }
+    for c in &e.cells {
+        let at = c.was.lerp(c.at, part);
+        if let Some(model) = e.models.get(CELL_MODEL) {
+            let one = ModelInstance::new(at.array(), spun(e.turned + 0.06 * partial), 0xFFFF_FFFF, LightCoords::FULL_BRIGHT, Overlay::NONE);
+            let _ = out.draw_model_instances(*model, &[one]);
+        }
+        if c.way.length() > 1e-3 {
+            // A wide orange beam with a bright heart, on what it strikes even as the cell moves.
+            let to = (c.at + c.way).array();
+            let _ = out.lines(&[
+                WorldLine::new(at.array(), to, 0xFFFF_8C1A, 9.0, WorldDepth::Tested),
+                WorldLine::new(at.array(), to, 0xFFFF_F0C0, 3.0, WorldDepth::Tested),
+            ]);
+        }
+    }
     for at in &e.trees {
         let shade = light(host, *at + v3(0.0, 12.0, 0.0));
         for (id, blocks) in [(LOG_MODEL, &TREE.0), (LEAF_MODEL, &TREE.1)] {
@@ -281,6 +321,7 @@ mod tests {
         let all = [
             Drawn::Anchor { owner: 7, at: v3(1.5, -60.25, 3e6), way: v3(0.0, -1.0, 0.5) },
             Drawn::Tree { owner: 9, at: v3(-4.0, 70.0, 12.0) },
+            Drawn::Cell { owner: 30, at: v3(8.0, 71.5, 12.0), beam: v3(-2.0, 0.5, 0.0) },
         ];
         assert_eq!(decode(&encode(&all)).unwrap(), all);
         assert_eq!(decode(&[]).unwrap(), []);
@@ -296,6 +337,14 @@ mod tests {
             assert!(put(PIVOT).length() < 1e-5);
             let ring = put(v3(PIVOT.x, RING, PIVOT.z));
             assert!((ring + way * ((RING - PIVOT.y) * SCALE)).length() < 1e-5, "{ring:?}");
+        }
+    }
+
+    #[test]
+    fn a_cell_turns_about_its_middle() {
+        let t = spun(0.7);
+        for row in t.chunks_exact(4) {
+            assert!((row[0] * 0.5 + row[1] * 0.5 + row[2] * 0.5 + row[3]).abs() < 1e-6);
         }
     }
 

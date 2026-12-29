@@ -25,6 +25,7 @@ mod meiling;
 mod murasa;
 mod props;
 mod yuyuko;
+mod wrench;
 mod sakuya;
 mod junko;
 mod pearl;
@@ -662,6 +663,7 @@ impl Server {
                         }
                     }
                     seija::hit(w.host, s.id, *id);
+                    wrench::hit(s.id, s.owner, *id, kind);
                     nue::hit(w.host, s.id, s.owner, *id, kind, dimension);
                     // Her seeds only fool an animal.
                     if !(passive(kind) && nue::is_seed(s.id)) {
@@ -1519,6 +1521,7 @@ impl Hooks for Mod {
             let mut drawn = Vec::new();
             murasa::tick(host, &mut drawn);
             yuyuko::tick(host, &mut drawn);
+            wrench::tick(host, &mut drawn);
             props::tell(host, &drawn);
         }
         tome::tick(host);
@@ -1567,6 +1570,7 @@ impl Hooks for Mod {
         meiling::forget();
         murasa::forget();
         yuyuko::forget();
+        wrench::forget();
         props::forget();
         torch::clear();
     }

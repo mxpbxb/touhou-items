@@ -30,6 +30,7 @@ pub(crate) mod color {
     pub const YELLOW: u8 = 3;
     pub const PURPLE: u8 = 4;
     pub const AQUA: u8 = 5;
+    pub const ORANGE: u8 = 6;
     pub const WHITE: u8 = 7;
 }
 
