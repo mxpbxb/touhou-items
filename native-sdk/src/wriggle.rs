@@ -65,11 +65,11 @@ const DIVE: u64 = 16;
 const GATHER_TENTHS: u32 = 10;
 const GATHER_LEVELS: f32 = 0.5;
 const GATHER_HUNGER: i32 = 8;
-const GATHER_REST: u64 = 2 * 20;
+const GATHER_REST: u64 = 15 * 20;
 const FIRE_TENTHS: u32 = 5;
 const FIRE_HUNGER: i32 = 4;
 const FIRE_LEVELS: f32 = 0.25;
-const FIRE_REST: u64 = 20;
+const FIRE_REST: u64 = 8 * 20;
 const VOLLEY: usize = 8;
 /// The most all of them together add to her danmaku, and take off its price.
 const MOST_POWER: f32 = 0.4;
