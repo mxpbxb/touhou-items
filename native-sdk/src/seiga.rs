@@ -17,6 +17,9 @@ pub const FIRE_TAG: &str = "thkaguyamod.seiga_fire";
 /// with [`PE_SPEND_TAG`].
 const PE_READY_TAG: &str = "gensokyo_flight.pe_ready";
 const PE_SPEND_TAG: &str = "gensokyo_flight.pe_spend";
+const AWAKE_TAG: &str = "gensokyo_flight.heart_awake";
+/// What a full charge adds with an awake heart, as Gensokyo Flight's own charge does.
+const AWAKE_CHARGE: f32 = 0.5;
 pub const RAISED_TAG: &str = "thkaguyamod.jiangshi";
 pub(crate) const OWNER_TAG: &str = "thkaguyamod.jiangshi_of.";
 const DAY_TAG: &str = "thkaguyamod.jiangshi_day";
@@ -175,6 +178,15 @@ pub(crate) fn pe_boost(host: &mut dyn ServerHost, me: u32) -> f32 {
     PE_BONUS
 }
 
+/// What `share` of a full charge (0 to 1) makes of its damage: more only with an awake heart.
+pub(crate) fn charge_boost(host: &dyn ServerHost, me: u32, share: f32) -> f32 {
+    if share > 0.0 && has_tag(host, me, AWAKE_TAG) { charged_by(share) } else { 1.0 }
+}
+
+fn charged_by(share: f32) -> f32 {
+    1.0 + AWAKE_CHARGE * share.clamp(0.0, 1.0)
+}
+
 fn is_day(time: i64) -> bool {
     time.rem_euclid(24000) < 13000
 }
@@ -301,6 +313,13 @@ pub fn spared(victim: u32, causing: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_awake_heart_makes_a_full_charge_half_as_strong_again() {
+        assert_eq!(charged_by(1.0), 1.5);
+        assert_eq!(charged_by(0.25), 1.125);
+        assert_eq!(charged_by(9.0), 1.5);
+    }
 
     #[test]
     fn day_turns_at_dusk() {

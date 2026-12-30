@@ -112,3 +112,13 @@ priority = 100
 target = "horizon_client_lib::projectiles::Projectile::native_tick_override"
 helper = "src/mixins/hangs.rs"
 bindings = [{ name = "shot", ty = "&mut Projectile", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "left-fist"
+kind = "MODIFY_EXPRESSION_VALUE"
+target = "horizon_client::game::frame_geometry::Game::hand_geometry"
+selector = "hand == Hand::Off || self.own_invisible()"
+ordinal = 0
+require = 1
+helper = "src/mixins/left-fist.rs"
+bindings = [{ name = "hidden", ty = "bool", value = "$value" }, { name = "game", ty = "&Game<'_>", value = "&*self" }]

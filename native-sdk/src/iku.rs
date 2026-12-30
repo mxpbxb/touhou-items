@@ -12,7 +12,7 @@ use mod_api::{ClipBlock, ClipFluid, ServerHost, Text};
 use crate::items::{color, cooled, sound};
 use crate::props::{Drawn, Thing, puff};
 use crate::sdk::{Caster, SpellHost};
-use crate::seiga::{has_tag, hunger, pay_levels, pe_boost};
+use crate::seiga::{charge_boost, has_tag, hunger, pay_levels, pe_boost};
 use crate::shot::{Shot, form, shot_full};
 use crate::vec::{V3, angle, v3};
 
@@ -273,7 +273,7 @@ fn strike(host: &mut dyn ServerHost, p: &Caster, steps: u32) {
     let at = seen.unwrap_or(block);
     let foot = level.clip(host, at.array(), (at - v3(0.0, 4.0, 0.0)).array(), ClipBlock::Collider, ClipFluid::None).filter(|h| !h.miss).map_or(at, |h| V3::from_array(h.location));
     let (harm, reach) = bolt(steps);
-    let harm = harm * pe_boost(host, me);
+    let harm = harm * charge_boost(host, me, steps as f32 / STEPS as f32) * pe_boost(host, me);
     // Only the sight of lightning: it sets nothing on fire and turns no villager.
     let _ = level.strike_lightning(host, foot.array(), true);
     if steps >= STEPS {

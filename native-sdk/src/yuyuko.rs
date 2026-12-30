@@ -16,7 +16,7 @@ use mod_api::{ClipBlock, ClipFluid, Compound, Hand, HostTransaction, ItemPlace, 
 use crate::items::{color, cooled, sound};
 use crate::props::Drawn;
 use crate::sdk::{Caster, SpellHost};
-use crate::seiga::{has_tag, hunger, pay_levels};
+use crate::seiga::{charge_boost, has_tag, hunger, pay_levels};
 use crate::shot::{form, shot_full};
 use crate::vec::{V3, angle, v3};
 
@@ -154,6 +154,7 @@ pub fn fan(host: &mut dyn ServerHost, p: &Caster, from: V3, look: V3, me: u32) {
     }
     let charged = have > 0 && (p.free || p.game_mode == 1 || set_petals(host, place, &stack, have - 1));
     let (n, rows, damage) = shape(charged, bloom(me) > 1.0);
+    let damage = damage * charge_boost(host, me, if charged { 1.0 } else { 0.0 });
     crate::fire_now(&p.dimension, me, |f| {
         for row in 0..rows {
             let up = 12.0 * (row as f32 - (rows - 1) as f32 / 2.0);
