@@ -116,14 +116,14 @@ pub fn shoot(host: &mut dyn ServerHost, p: &Caster) {
     sound(host, p, "minecraft:block.bell.use", 1.8);
 }
 
-fn noise(host: &mut dyn ServerHost, dimension: &str, at: V3, id: &str, loud: f32, pitch: f32) {
+pub fn noise(host: &mut dyn ServerHost, dimension: &str, at: V3, id: &str, loud: f32, pitch: f32) {
     if let Some(l) = host.level(dimension) {
         l.play_sound(host, id, at.array(), mod_api::SoundSource::Players, loud, pitch);
     }
 }
 
 /// Where a block stops something going from `at` to `to`.
-fn stopped(host: &dyn ServerHost, dimension: &str, at: V3, to: V3) -> Option<V3> {
+pub fn stopped(host: &dyn ServerHost, dimension: &str, at: V3, to: V3) -> Option<V3> {
     host.level(dimension)
         .and_then(|l| l.clip(host, at.array(), to.array(), ClipBlock::Collider, ClipFluid::None))
         .filter(|h| !h.miss && !h.world_border)

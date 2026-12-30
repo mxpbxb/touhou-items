@@ -368,10 +368,28 @@ pub fn shade(host: &dyn ClientHost, at: V3) -> f32 {
     0.25 + 0.75 * one(LightLayer::Block).max(one(LightLayer::Sky) * sky) / 15.0
 }
 
+/// How big her own bugs are to her in first person, beside what others see.
+const SPECK: f64 = 0.35;
+
+/// One bug at `size` of its own.
+#[allow(clippy::too_many_arguments)]
+fn sized(out: &mut Batch, size: f64, kind: u8, at: V3, way: V3, time: f64, shade: f32, right: V3, up: V3) {
+    let mut bug = Batch::new();
+    one(&mut bug, kind, at, way, time, shade, right, up);
+    for (tex, mut quads) in bug {
+        for q in &mut quads {
+            q.corners = q.corners.map(|c| (at + (V3::from_array(c) - at) * size).array());
+        }
+        out.entry(tex).or_default().extend(quads);
+    }
+}
+
 pub fn draw(host: &dyn ClientHost, out: &mut Batch, partial: f32, right: V3, up: V3) {
     let Ok(e) = EYES.lock() else { return };
     let part = f64::from(partial);
     let time = e.time as f64 + part;
+    // Around her own eyes they are only specks.
+    let mine = host.local_player().map(|p| p.entity().id()).filter(|_| host.camera_type() == mod_api::CameraType::FirstPerson);
     for s in &e.seen {
         if host.entity(s.swarm.owner).is_none() {
             continue;
@@ -381,14 +399,16 @@ pub fn draw(host: &dyn ClientHost, out: &mut Batch, partial: f32, right: V3, up:
         for (i, kind) in s.swarm.kinds.iter().enumerate() {
             let (off, mut way) = orbit(i, *kind, time);
             let mut at = feet + off;
+            let mut size = if mine == Some(s.swarm.owner) { SPECK } else { 1.0 };
             if let Some((_, n, to)) = s.out.get(&(i as u8)) {
                 let t = (f64::from(*n) + part) / f64::from(DIVE);
                 let near = (1.0 - (t - 1.0).abs()).clamp(0.0, 1.0);
                 let ahead = *to - at;
                 way = if t < 1.0 { ahead } else { -ahead };
                 at = at.lerp(*to, near);
+                size += (1.0 - size) * near;
             }
-            one(out, *kind, at, way, time + i as f64 * 2.7, shade, right, up);
+            sized(out, size, *kind, at, way, time + i as f64 * 2.7, shade, right, up);
         }
     }
 }
@@ -435,6 +455,18 @@ mod tests {
         }
         let names: std::collections::HashSet<_> = SPRITES.iter().map(|s| s.rsplit('/').next()).collect();
         assert_eq!(names.len(), SPRITES.len());
+    }
+
+    #[test]
+    fn hers_are_specks_to_her() {
+        for kind in [FIREFLY, BEE, BRIMSTONE_MOTH] {
+            let (mut big, mut small) = (Batch::new(), Batch::new());
+            let (at, way, right, up) = (v3(10.0, 64.0, -5.0), v3(1.0, 0.0, 0.2), v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0));
+            sized(&mut big, 1.0, kind, at, way, 13.0, 1.0, right, up);
+            sized(&mut small, SPECK, kind, at, way, 13.0, 1.0, right, up);
+            let far = |b: &Batch| b.values().flatten().flat_map(|q| q.corners).map(|c| (V3::from_array(c) - at).length()).fold(0.0, f64::max);
+            assert!((far(&small) - far(&big) * SPECK).abs() < 1e-6 && far(&small) > 0.0);
+        }
     }
 
     #[test]

@@ -589,7 +589,7 @@ impl Server {
         // What each hits: living things (never their own user, nor animals and villagers), then blocks.
         for i in 0..moving {
             let s = w.shots[i].clone();
-            if s.dead || !s.solid() {
+            if s.dead || !s.solid() || sakuya::stuck(&s) {
                 continue;
             }
             let owns = gen_cards::owns_special(s.special);
@@ -726,6 +726,9 @@ impl Server {
                 let mut cx = Cx::new(&mut w, owner, Ent::NONE, V3::ZERO, seed ^ i as u64);
                 cx.by_player = s.by_player;
                 gen_cards::special_hit_block(&mut cx, s.special, SH::I(i), h).unwrap_or(false)
+            } else if s.form == form::SILVER {
+                sakuya::stick(w.host, dimension, &mut w.shots[i]);
+                true
             } else {
                 bounce(&mut w.shots[i])
             };
@@ -1311,6 +1314,7 @@ impl ItemPart for TouhouItem {
             "thkaguyamod:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
             "thkaguyamod:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
             suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],
+            sakuya::KNIVES => &["Hold use and let go: throw a knife that flies where you look", "Attack: throw four in a spread"],
             tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],
             iku::RIBBON => &["Attack: lash out; its end stings most, and the third lash hardest", "Use: wind, and a gust that lifts you"],
             ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes"],
@@ -1600,6 +1604,7 @@ impl Hooks for Mod {
         for (at, way) in ghosts {
             draw_ghost(host, event.draw, at, way, right, up);
         }
+        let mut knives = Vec::new();
         let mut swarm = bugs::Batch::new();
         bugs::draw(host, &mut swarm, event.view.partial_tick, right, up);
         for s in shots.values() {
@@ -1607,6 +1612,10 @@ impl Hooks for Mod {
                 let at = s.prev.lerp(s.pos, f64::from(event.view.partial_tick));
                 let time = f64::from(s.count) + f64::from(event.view.partial_tick) + f64::from(s.id % 64);
                 bugs::one(&mut swarm, s.color + 16 * (s.form - form::BUG), at, s.motion, time, bugs::shade(host, at).max(0.6), right, up);
+                continue;
+            }
+            if s.form == form::SILVER && s.count >= 0 {
+                knives.push((s.prev.lerp(s.pos, f64::from(event.view.partial_tick)), s.angle));
                 continue;
             }
             if s.laser == laser::NONE {
@@ -1624,6 +1633,7 @@ impl Hooks for Mod {
             }
         }
         bugs::flush(host, event.draw, swarm);
+        props::draw_knives(host, event.draw, &knives);
     }
 
     // ---- The Giga Torch (torch.rs) ----

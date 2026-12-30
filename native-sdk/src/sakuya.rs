@@ -1,8 +1,8 @@
 //! Sakuya's knives and her stopped time.
 //!
 //! The Throwing Knives are a bundle of eight that never runs out for long: each comes back by itself
-//! a moment after it is thrown. Use throws one, which goes wherever its thrower looks for as long as
-//! it flies; the attack key throws four at once in a spread, which fly straight.
+//! a moment after it is thrown. Use draws one back like a small trident, and it is thrown as the key
+//! is let go; it goes wherever its thrower looks for as long as it flies. The attack key throws four at once in a spread, which fly straight.
 //!
 //! Time Stop (Lunatic's Magic page asks for it with [`TIME_TAG`]): every mob near her stands still
 //! where it is, in the air too, for five seconds. A mob held carries [`HELD_TAG`], so one unloaded
@@ -29,6 +29,9 @@ const RELOAD: Duration = Duration::from_millis(1500);
 const LEVELS: f32 = 0.02;
 const DAMAGE: f32 = 5.0;
 const SPEED: f64 = 1.4;
+/// Ticks one is drawn back before it can be thrown, and how long it stays in a block.
+pub const DRAWN: i32 = 5;
+const STUCK: i32 = 30;
 /// How far a guided knife turns in a tick, and how long it flies.
 const TURN: f64 = 24.0;
 const FLIES: i32 = 100;
@@ -48,15 +51,47 @@ pub fn throws(gone: u32, wanted: u32) -> u32 {
     HOLDS.saturating_sub(gone).min(wanted)
 }
 
+fn none_left(host: &mut dyn ServerHost, p: &Caster) {
+    if cooled(p.uuid, "knives_out", Duration::from_secs(1)) {
+        host.action_bar(p.uuid, Text::literal("No knives left: they come back one by one"));
+    }
+}
+
+/// Whether there is one to draw back.
+pub fn ready(host: &mut dyn ServerHost, p: &Caster) -> bool {
+    let some = held(host, p, &[Hand::Main, Hand::Off]).is_some_and(|(_, s)| throws(s.damage(), 1) > 0);
+    if !some {
+        none_left(host, p);
+    }
+    some
+}
+
+/// A knife that struck a block stays in it for a moment, its point just inside.
+pub fn stick(host: &mut dyn ServerHost, dimension: &str, s: &mut Shot) {
+    if let Some(wall) = crate::suwako::stopped(host, dimension, s.prev, s.pos) {
+        s.pos = wall;
+    }
+    s.angle = crate::rt::jnorm(s.motion);
+    s.motion = V3::ZERO;
+    s.accel = 0.0;
+    s.gravity = V3::ZERO;
+    s.end = s.count + STUCK;
+    s.dirty = true;
+    crate::suwako::noise(host, dimension, s.pos, "minecraft:item.trident.hit_ground", 0.5, 1.6);
+}
+
+/// One that is in a block already: it hurts nobody.
+pub fn stuck(s: &Shot) -> bool {
+    s.form == form::SILVER && s.speed() < 1e-6
+}
+
 /// Throws one that follows the thrower's eyes, or four in a spread.
 pub fn throw(host: &mut dyn ServerHost, p: &Caster, spread: bool) {
     let hands: &[Hand] = if spread { &[Hand::Main] } else { &[Hand::Main, Hand::Off] };
     let Some((hand, stack)) = held(host, p, hands) else { return };
     let n = throws(stack.damage(), if spread { SPREAD } else { 1 });
     if n == 0 {
-        if cooled(p.uuid, "knives_out", Duration::from_secs(1)) {
-            host.action_bar(p.uuid, Text::literal("No knives left: they come back one by one"));
-        }
+        none_left(host, p);
         return;
     }
     let (what, wait) = if spread { ("knives_spread", 500) } else { ("knives_one", 200) };
@@ -77,7 +112,7 @@ pub fn throw(host: &mut dyn ServerHost, p: &Caster, spread: bool) {
         for i in 0..n {
             let aside = (i as f32 - (n - 1) as f32 / 2.0) * 7.0;
             let way = if spread { angle(p.yaw + aside, p.pitch) } else { look };
-            let d = shot_full(form::KNIFE, color::BLUE, 0.3, DAMAGE, 0, if spread { 50 } else { FLIES }, 0);
+            let d = shot_full(form::SILVER, color::BLUE, 0.3, DAMAGE, 0, if spread { 50 } else { FLIES }, 0);
             f.shot(from, way, 0.0, SPEED, SPEED, 0.0, V3::ZERO, d);
         }
     });
@@ -87,7 +122,7 @@ pub fn throw(host: &mut dyn ServerHost, p: &Caster, spread: bool) {
         }
         g.extend(ids.into_iter().map(|id| (id, me)));
     }
-    sound(host, p, "minecraft:entity.arrow.shoot", 1.4);
+    sound(host, p, "minecraft:item.trident.throw", 1.6);
     if stack.damage() == 0 && let Ok(mut t) = THROWN.lock() {
         t.insert(p.uuid, Instant::now());
     }

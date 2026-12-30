@@ -368,10 +368,9 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
             crate::nue::trident(host, &p, from, look, me);
             Flow::Cancel
         }
-        // Sakuya's knives: one that flies where she looks. The attack key throws four (`sakuya`).
+        // Sakuya's knives: drawn back like a trident, thrown as it is let go (`release`). The attack key throws four (`sakuya`).
         "throwing_knives" => {
-            crate::sakuya::throw(host, &p, false);
-            Flow::Cancel
+            if crate::sakuya::ready(host, &p) { Flow::Continue } else { Flow::Cancel }
         }
         // Reisen's gun: quick bullets in a line, straight where she looks. Only Reisen fires it.
         "reisen_gun" => {
@@ -669,6 +668,13 @@ pub fn release(host: &mut dyn ServerHost, item: &str, entity: Option<i32>, time_
     let Some(name) = short(item) else {
         return false;
     };
+    if name == "throwing_knives" {
+        let p = entity.and_then(|id| host.casters().into_iter().find(|p| p.entity_id == id)).or_else(|| host.acting_caster());
+        if let Some(p) = p.filter(|_| CHARGE_TICKS - time_left >= crate::sakuya::DRAWN) {
+            crate::sakuya::throw(host, &p, false);
+        }
+        return true;
+    }
     if !matches!(
         name,
         "hakurouken" | "roukanken" | "tengu_fan" | "nuclear_control_rod" | "mini_hakkero"

@@ -22,7 +22,8 @@ const CELL_MODEL: &str = "thkaguyamod:block/orange_kappa_cell";
 const RING_MODEL: &str = "thkaguyamod:item/suwako_iron_ring";
 const FROG_MODEL: &str = "thkaguyamod:item/stone_frog";
 const DRILL_MODEL: &str = "thkaguyamod:item/tenshi_keystone_drill";
-pub const MODELS: [&str; 7] = [ANCHOR_MODEL, LOG_MODEL, LEAF_MODEL, CELL_MODEL, RING_MODEL, FROG_MODEL, DRILL_MODEL];
+const KNIFE_MODEL: &str = "thkaguyamod:item/sakuya_knife_thrown";
+pub const MODELS: [&str; 8] = [KNIFE_MODEL, ANCHOR_MODEL, LOG_MODEL, LEAF_MODEL, CELL_MODEL, RING_MODEL, FROG_MODEL, DRILL_MODEL];
 
 /// What needs no more than a place and a way.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -300,6 +301,31 @@ fn laid(x: V3, y: V3, z: V3, pivot: V3, scale: f64) -> [f32; 12] {
     out
 }
 
+/// The knife's point in its picture, which it lies across from corner to corner.
+const POINT: V3 = V3 { x: 0.86, y: 0.86, z: 0.5 };
+
+/// A thrown knife: its point leads along `way`, its flat side half up so it shows from behind.
+fn knife(way: V3) -> [f32; 12] {
+    let a = if way.length() > 1e-6 { way.normalize() } else { v3(0.0, -1.0, 0.0) };
+    let side = cross(if a.y.abs() < 0.95 { v3(0.0, 1.0, 0.0) } else { v3(1.0, 0.0, 0.0) }, a).normalize();
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let b = (side + cross(a, side)) * half;
+    let (x, y) = ((a - b) * half, (a + b) * half);
+    laid(x, y, cross(x, y), POINT, 0.6)
+}
+
+pub fn draw_knives(host: &dyn ClientHost, out: &mut dyn WorldDrawContext, all: &[(V3, V3)]) {
+    if all.is_empty() {
+        return;
+    }
+    let Some(model) = EYES.lock().ok().and_then(|e| e.models.get(KNIFE_MODEL).copied()) else { return };
+    let all: Vec<ModelInstance> = all
+        .iter()
+        .map(|(at, way)| ModelInstance::new(at.array(), knife(*way), 0xFFFF_FFFF, light(host, *at - *way * 0.3), Overlay::NONE))
+        .collect();
+    let _ = out.draw_model_instances(model, &all);
+}
+
 /// How a ring, a frog or a drill that goes `way` lies, `spin` around.
 fn lies(what: Thing, way: V3, spin: f64) -> [f32; 12] {
     let (sin, cos) = spin.sin_cos();
@@ -517,6 +543,17 @@ mod tests {
         assert!((point.normalize() - way).length() < 1e-5);
         let line = ribbon(V3::ZERO, v3(5.0, 0.0, 0.0), v3(0.0, 0.0, 1.0));
         assert!(line[0].0.length() < 1e-9 && (line[20].0 - v3(5.0, 0.0, 0.0)).length() < 1e-9 && line[10].0.z > 0.9);
+    }
+
+    #[test]
+    fn a_knife_flies_point_first() {
+        for way in [v3(1.0, 0.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.3, 0.8, -0.5).normalize()] {
+            let t = knife(way).map(f64::from);
+            let put = |p: V3| v3(t[0] * p.x + t[1] * p.y + t[2] * p.z + t[3], t[4] * p.x + t[5] * p.y + t[6] * p.z + t[7], t[8] * p.x + t[9] * p.y + t[10] * p.z + t[11]);
+            assert!(put(POINT).length() < 1e-5);
+            let tail = put(v3(0.1, 0.1, 0.5));
+            assert!((tail.normalize() + way).length() < 1e-5 && tail.length() < 0.7, "{tail:?}");
+        }
     }
 
     #[test]
