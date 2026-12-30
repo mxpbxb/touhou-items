@@ -103,3 +103,12 @@ kind = "HEAD"
 target = "horizon_client::game::lan_waypoints::Game::lan_update_waypoints"
 helper = "src/mixins/eye_after.rs"
 bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "stopped-time-danmaku"
+kind = "HEAD"
+cancellable = true
+priority = 100
+target = "horizon_client_lib::projectiles::Projectile::native_tick_override"
+helper = "src/mixins/hangs.rs"
+bindings = [{ name = "shot", ty = "&mut Projectile", value = "&mut *self" }]

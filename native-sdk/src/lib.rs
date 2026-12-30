@@ -56,7 +56,7 @@ mod suwako;
 mod tenshi;
 mod ran;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 use crate::sdk::{Caster, SpellHost, block_id};
@@ -134,6 +134,8 @@ struct Server {
     queued: Vec<(String, Shot)>,
     next_id: u32,
     rng: Rng,
+    /// Shots that hang in Sakuya's stopped time, by id.
+    hung: HashSet<u32>,
 }
 
 static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| {
@@ -146,6 +148,7 @@ static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| {
         queued: Vec::new(),
         next_id: 1,
         rng: Rng::new(seed),
+        hung: HashSet::new(),
     })
 });
 
@@ -536,9 +539,27 @@ impl Server {
         sakuya::guide(&*w.host, &mut w.shots, dimension);
         ran::guide(&mut w.shots, &bodies);
 
+        let halts = sakuya::halts(dimension, &players);
+        let mut hung = std::mem::take(&mut self.hung);
+        if hung.len() > 8192 {
+            hung.clear();
+        }
+
         // Each shot moves, its card's script steering it where it has one; set lasers follow.
         let moving = w.shots.len();
         for i in 0..moving {
+            let s = &mut w.shots[i];
+            // A set laser goes on with its owner; everyone's shots but hers wait.
+            if !halts.is_empty() && !s.dead && s.laser != laser::SET
+                && halts.iter().any(|(who, at)| *who != s.owner && (s.pos - *at).length() <= sakuya::REACH)
+            {
+                s.prev = s.pos;
+                s.dirty |= hung.insert(s.id);
+                continue;
+            }
+            if !hung.is_empty() && hung.remove(&s.id) {
+                s.dirty = true;
+            }
             if w.shots[i].frozen > 0 {
                 let s = &mut w.shots[i];
                 s.frozen -= 1;
@@ -590,7 +611,7 @@ impl Server {
         // What each hits: living things (never their own user, nor animals and villagers), then blocks.
         for i in 0..moving {
             let s = w.shots[i].clone();
-            if s.dead || !s.solid() || sakuya::stuck(&s) {
+            if s.dead || !s.solid() || sakuya::stuck(&s) || hung.contains(&s.id) {
                 continue;
             }
             let owns = gen_cards::owns_special(s.special);
@@ -876,13 +897,20 @@ impl Server {
             }
             if s.dirty {
                 s.dirty = false;
-                batch.fired.push(s.clone());
+                let mut told = s.clone();
+                if hung.contains(&s.id) {
+                    // To the clients it is a shot that stands still.
+                    (told.motion, told.gravity, told.accel, told.rot_speed) = (V3::ZERO, V3::ZERO, 0.0, 0.0);
+                    told.end = told.end.saturating_add(400);
+                }
+                batch.fired.push(told);
             }
             kept.push(s);
         }
         if !kept.is_empty() {
             self.shots.insert(dimension.to_owned(), kept);
         }
+        self.hung = hung;
         rt::sweep_helpers();
         batch
     }

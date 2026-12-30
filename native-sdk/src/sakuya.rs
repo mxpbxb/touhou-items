@@ -5,10 +5,12 @@
 //! is let go; it goes wherever its thrower looks for as long as it flies. The attack key throws four at once in a spread, which fly straight.
 //!
 //! Time Stop (Lunatic's Magic page asks for it with [`TIME_TAG`]): every mob near her stands still
-//! where it is, in the air too, for five seconds. A mob held carries [`HELD_TAG`], so one unloaded
+//! where it is, in the air too, for five seconds, and so does all danmaku but hers: ours, other mods'
+//! ([`crate::foreign`]) and Touhou Mobs', which sees [`HALTS_TAG`] on her. A mob held carries [`HELD_TAG`], so one unloaded
 //! or saved meanwhile is let go as it comes back.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -205,9 +207,11 @@ pub fn guide(host: &dyn ServerHost, shots: &mut [Shot], dimension: &str) {
 
 pub const TIME_TAG: &str = "thkaguyamod.sakuya_time";
 const HELD_TAG: &str = "thkaguyamod.time_stopped";
+/// On her while time is stopped.
+const HALTS_TAG: &str = "thkaguyamod.time_halts";
 const STOP_TICKS: u64 = 5 * 20;
 const RECHARGE: u64 = 30 * 20;
-const REACH: f64 = 16.0;
+pub const REACH: f64 = 16.0;
 /// A level of experience (VEXP first, at double) and a food point.
 const TIME_TENTHS: u32 = 20;
 const TIME_LEVELS: f32 = 1.0;
@@ -226,15 +230,59 @@ struct Time {
     ready: HashMap<u128, u64>,
     /// Each mob held, and who holds it.
     held: HashMap<u32, u128>,
+    /// Each of other mods' shots that hangs, who stopped it, and how it flew.
+    still: HashMap<u32, (u128, [f64; 3])>,
     /// Came back into the world still held by a time that is over.
     lost: Vec<u32>,
 }
 
 static TIME: LazyLock<Mutex<Time>> = LazyLock::new(Default::default);
+/// Whether anything is in [`Time::still`].
+static HANGING: AtomicBool = AtomicBool::new(false);
 
 /// Whether time is stopped for `id`: nothing it does harms anyone.
 pub fn holds(id: i32) -> bool {
     id != 0 && TIME.lock().is_ok_and(|t| t.held.contains_key(&(id as u32)))
+}
+
+/// Whether the projectile `id` hangs: it neither moves nor ages nor hits. Asked of every projectile
+/// each tick.
+pub fn still(id: u32) -> bool {
+    HANGING.load(Ordering::Relaxed) && TIME.lock().is_ok_and(|t| t.still.contains_key(&id))
+}
+
+/// Who has stopped the time in a level, and where they are.
+pub fn halts(dimension: &str, players: &[Caster]) -> Vec<(u32, V3)> {
+    let Ok(t) = TIME.lock() else { return Vec::new() };
+    if t.stops.is_empty() {
+        return Vec::new();
+    }
+    let of = |s: &Stop| players.iter().find(|p| p.entity_id as u32 == s.entity).map(|p| (s.entity, V3::from_array(p.position)));
+    t.stops.values().filter(|s| s.dimension == dimension).filter_map(of).collect()
+}
+
+/// Other mods' danmaku near `p` hangs where it is. What a stopped mob fires all the same is gone at
+/// once, or it would all come down together when the time runs again.
+fn hang(host: &mut dyn ServerHost, p: &Caster, now: u64) {
+    for b in crate::foreign::near(host, &p.dimension, V3::from_array(p.position), REACH, p.entity_id as u32) {
+        let id = b.entity.id();
+        let late = {
+            let Ok(t) = TIME.lock() else { return };
+            if t.still.contains_key(&id) {
+                continue;
+            }
+            let began = t.stops.get(&p.uuid).map_or(now, |s| s.until - STOP_TICKS);
+            now > began + 3 && b.owner.is_some_and(|o| t.held.contains_key(&o))
+        };
+        if late {
+            let _ = b.entity.remove(host, mod_api::RemovalReason::Discarded);
+        } else if b.entity.set_velocity(host, [0.0; 3])
+            && let Ok(mut t) = TIME.lock()
+        {
+            t.still.insert(id, (p.uuid, b.motion.array()));
+            HANGING.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 fn let_go(host: &mut dyn ServerHost, id: u32) {
@@ -264,6 +312,9 @@ fn stop_time(host: &mut dyn ServerHost, p: &Caster) {
         t.ready.insert(p.uuid, now + RECHARGE);
         t.stops.insert(p.uuid, Stop { entity: p.entity_id as u32, dimension: p.dimension.clone(), until: now + STOP_TICKS });
     }
+    if let Some(e) = host.entity(p.entity_id as u32) {
+        let _ = e.add_tag(host, HALTS_TAG);
+    }
     sound(host, p, "minecraft:block.bell.use", 0.5);
     host.action_bar(p.uuid, Text::literal("Time stops for 5s"));
 }
@@ -285,10 +336,11 @@ pub fn tick(host: &mut dyn ServerHost) {
             stop_time(host, p);
         }
     }
-    let (done, stops) = {
+    let (done, runs, ended, stops) = {
         let Ok(mut t) = TIME.lock() else { return };
-        let Time { stops, held, lost, .. } = &mut *t;
+        let Time { stops, held, lost, still, .. } = &mut *t;
         let mut done = std::mem::take(lost);
+        let before = stops.len();
         stops.retain(|id, s| {
             now < s.until && casters.iter().any(|p| p.uuid == *id && p.entity_id as u32 == s.entity && p.dimension == s.dimension && p.health > 0.0)
         });
@@ -299,13 +351,38 @@ pub fn tick(host: &mut dyn ServerHost) {
             }
             on
         });
-        (done, stops.keys().copied().collect::<Vec<_>>())
+        let mut runs = Vec::new();
+        still.retain(|id, (who, way)| {
+            let on = stops.contains_key(who);
+            if !on {
+                runs.push((*id, *way));
+            }
+            on
+        });
+        HANGING.store(!still.is_empty(), Ordering::Relaxed);
+        (done, runs, stops.len() < before, stops.keys().copied().collect::<Vec<_>>())
     };
+    for (id, way) in runs {
+        if let Some(e) = host.entity(id) {
+            let _ = e.set_velocity(host, way);
+        }
+    }
+    // Now and then too: one who left in stopped time still has it when they come back.
+    if ended || now % 40 == 0 {
+        for p in casters.iter().filter(|p| !stops.contains(&p.uuid)) {
+            if has_tag(host, p.entity_id as u32, HALTS_TAG)
+                && let Some(e) = host.entity(p.entity_id as u32)
+            {
+                let _ = e.remove_tag(host, HALTS_TAG);
+            }
+        }
+    }
     for id in done {
         let_go(host, id);
     }
     for who in stops {
         let Some(p) = casters.iter().find(|p| p.uuid == who) else { continue };
+        hang(host, p, now);
         if now % 2 == 0 {
             for id in crate::items::around(host, p, REACH) {
                 if TIME.lock().is_ok_and(|t| t.held.contains_key(&id)) {
@@ -346,6 +423,7 @@ pub fn joined(host: &dyn ServerHost, id: u32) {
 pub fn forget() {
     if let Ok(mut t) = TIME.lock() {
         *t = Time::default();
+        HANGING.store(false, Ordering::Relaxed);
     }
     if let Ok(mut g) = GUIDED.lock() {
         g.clear();
