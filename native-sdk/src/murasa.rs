@@ -22,11 +22,14 @@ const WET: f32 = 1.4;
 /// Experience a throw costs, in levels (VEXP pays it at double).
 const LEVELS: f32 = 0.1;
 const CHAIN: f64 = 24.0;
-/// Left behind farther than this, it comes back by itself.
 /// On her while she is pulled: Gensokyo Flight then leaves her speed alone.
 const HAULED_TAG: &str = "gensokyo_flight.hauled";
+/// Left behind farther than this, it comes back by itself.
 const LOST: f64 = 40.0;
-const SPEED: f64 = 1.7;
+/// Blocks a tick on its way out: it is heavy.
+const SPEED: f64 = 1.0;
+/// How much it sinks a tick on the way: under half a block by the end of its chain.
+const SINK: f64 = 0.0014;
 const BACK: f64 = 1.9;
 const RADIUS: f64 = 0.45;
 /// Ticks between throws, and after one that hit something or pulled her along.
@@ -292,7 +295,7 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
                     a.motion = V3::ZERO;
                     ring(host, &a, "minecraft:block.chain.step", 0.7);
                 }
-                a.motion.y -= if a.phase == Phase::Thrown { 0.004 } else { 0.06 };
+                a.motion.y -= if a.phase == Phase::Thrown { SINK } else { 0.06 };
                 a.motion.y = a.motion.y.max(-1.5);
                 let boost = if a.hit { 1.0 } else { boost_once(host, &a) };
                 travel(host, &mut a, boost);
@@ -393,6 +396,13 @@ pub fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_comes_out_slowly_and_still_flies_straight() {
+        let ticks = CHAIN / SPEED;
+        assert!(SPEED < BACK && ticks > 20.0);
+        assert!(0.5 * SINK * ticks * ticks < 0.5);
+    }
 
     #[test]
     fn water_and_walls_pull_faster() {

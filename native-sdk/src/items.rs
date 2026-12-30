@@ -815,6 +815,16 @@ pub fn eaten(host: &mut dyn ServerHost, item: &str, uuid: u128) {
     }
 }
 
+/// What holding an item does to them, and the effect's level above the first.
+fn weight(item: &str) -> Option<(&'static str, u8)> {
+    Some(match item {
+        "murasa_anchor" => ("minecraft:slowness", 1),
+        "onbashira" | "mochi_hammer" => ("minecraft:slowness", 0),
+        "yuuka_parasol" => ("minecraft:slow_falling", 0),
+        _ => return None,
+    })
+}
+
 /// A tick of a carried stack: the Onbashira, the Mochi Hammer and Murasa's anchor weigh down whoever holds them;
 /// Yuuka's Parasol lets them float down.
 pub fn carried(host: &mut dyn ServerHost, slot: i32, selected: bool) {
@@ -837,17 +847,15 @@ pub fn carried(host: &mut dyn ServerHost, slot: i32, selected: bool) {
     if item == crate::gun::GUN || item == crate::sakuya::KNIVES {
         return;
     }
-    let what = match short(&item) {
-        Some("onbashira" | "mochi_hammer" | "murasa_anchor") => "minecraft:slowness",
-        Some("yuuka_parasol") => "minecraft:slow_falling",
-        _ => return,
+    let Some((what, level)) = short(&item).and_then(weight) else {
+        return;
     };
     if let Some(p) = host.acting_caster() {
         host.apply_effect(
             p.uuid,
             &EffectSpec {
                 particles: true,
-                ..effect(what, 0, 10)
+                ..effect(what, level, 10)
             },
         );
     }
@@ -941,6 +949,13 @@ pub fn tick(host: &mut dyn ServerHost, dimension: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_anchor_weighs_more_than_the_hammer() {
+        assert_eq!(weight("murasa_anchor"), Some(("minecraft:slowness", 1)));
+        assert_eq!(weight("mochi_hammer"), Some(("minecraft:slowness", 0)));
+        assert_eq!(weight("suwako_iron_ring"), None);
+    }
 
     #[test]
     fn undead_are_known_by_kind() {
