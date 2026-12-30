@@ -396,6 +396,21 @@ fn bodies(host: &mut dyn ServerHost, dimension: &str) -> Vec<(u32, String, [[f64
         .collect()
 }
 
+/// Before the owner's UUID, on every doll of Alice Dolls that is theirs.
+const DOLL_OF_TAG: &str = "alice_dolls.of.";
+
+/// Whose doll `id` is, if it is one and someone's.
+fn doll_owner(host: &dyn Host, id: u32, kind: &str) -> Option<u128> {
+    if !kind.starts_with("alice_dolls:") {
+        return None;
+    }
+    doll_of(&host.entity(id)?.tags(host)?)
+}
+
+fn doll_of(tags: &[String]) -> Option<u128> {
+    tags.iter().find_map(|t| u128::from_str_radix(t.strip_prefix(DOLL_OF_TAG)?, 16).ok())
+}
+
 /// Where a spell card with no target aims: as far ahead as one is looked for.
 fn ahead(user: &Actor) -> V3 {
     let eye = user.pos + v3(0.0, user.eye_height, 0.0);
@@ -420,9 +435,10 @@ fn find_target(host: &mut dyn ServerHost, p: &Caster) -> Option<(u32, V3)> {
     let user = actor(p);
     let eye = user.pos + v3(0.0, user.eye_height, 0.0);
     let look = user.look();
-    let all: Vec<_> = bodies(host, &p.dimension)
+    let all = bodies(host, &p.dimension);
+    let all: Vec<_> = all
         .into_iter()
-        .filter(|(id, kind, _)| *id != p.entity_id as u32 && !passive(kind))
+        .filter(|(id, kind, _)| *id != p.entity_id as u32 && !passive(kind) && doll_owner(host, *id, kind) != Some(p.uuid))
         .collect();
     let looked_at = all
         .iter()
@@ -628,6 +644,14 @@ impl Server {
         // What reaches a parrying Youmu goes back before it can hit her.
         youmu::parry(&mut w.shots[..moving], &bodies);
 
+        // Everyone's own dolls, by their entity and their owner's: their owner's shots fly through them.
+        let own: std::collections::HashSet<(u32, u32)> = bodies
+            .iter()
+            .filter_map(|(id, kind, _)| {
+                let owner = doll_owner(&*w.host, *id, kind)?;
+                Some((*id, players.iter().find(|p| p.uuid == owner)?.entity_id as u32))
+            })
+            .collect();
         // What each hits: living things (never their own user, nor animals and villagers), then blocks.
         for i in 0..moving {
             let s = w.shots[i].clone();
@@ -642,6 +666,7 @@ impl Server {
                 let reach = (s.length - width).max(1e-6);
                 for (id, kind, b) in &bodies {
                     if *id == s.owner
+                        || own.contains(&(*id, s.owner))
                         || passive(kind)
                         || ray_box(start, dir, reach, grow(*b, width)).is_none()
                     {
@@ -678,6 +703,7 @@ impl Server {
                 };
                 for (id, kind, b) in &bodies {
                     if *id == s.owner
+                        || own.contains(&(*id, s.owner))
                         || (passive(kind) && !gun::hits_anything(s.id) && !nue::is_seed(s.id) && !yoshika::touches(s.id, kind))
                         || ray_box(
                             s.prev,
