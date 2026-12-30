@@ -1,7 +1,6 @@
 //! Koishi's Closed 3rd Eye, worn on the belt (Curios' slot): nobody's locator bar or minimap shows
 //! its wearer, their own locator bar gives way to the experience bar, their name tag isn't drawn
-//! over their head, and their deaths aren't told in chat. Until 0.10.0 it was the 3rd Eye's; one of those still worn
-//! hides its wearer too. One carried stays what it is: it is Satori's.
+//! over their head, and their deaths aren't told in chat. The open 3rd Eye is Satori's and hides nobody.
 //!
 //! The game has no hook for the locator bar or the death message, so the mixins in `mixins/` ask
 //! here who wears one. The name tag is the client's: the server tells each player which entities
@@ -16,8 +15,6 @@ use mod_api::{AttachmentType, Holder, ITEM_STACKS, ItemResource, ServerHost, Sta
 const EYE: &str = "thkaguyamod:closed_third_eye";
 /// To every client: the entity ids of the players who wear one, one a line.
 pub const WEARERS_PAYLOAD: &str = "thkaguyamod_native:eye_wearers";
-/// The 3rd Eye, which hid its wearer before the Closed 3rd Eye did.
-pub(crate) const OLD_EYE: &str = "thkaguyamod:third_eye";
 
 /// Curios Horizon's own attachment, with the same schema: what each player wears, by slot.
 static ACCESSORIES: AttachmentType<StackList<ItemResource>> = AttachmentType {
@@ -58,7 +55,7 @@ pub(crate) fn tick(host: &mut dyn ServerHost) {
         let Ok(Some(worn)) = ACCESSORIES.get_existing(host, Holder::Player(player.uuid())) else {
             continue;
         };
-        if worn.iter().flatten().any(|(item, _)| matches!(item.item().id(host).as_str(), EYE | OLD_EYE)) {
+        if worn.iter().flatten().any(|(item, _)| item.item().id(host) == EYE) {
             now.insert(player.uuid());
             ids.push(player.entity().id());
         }
