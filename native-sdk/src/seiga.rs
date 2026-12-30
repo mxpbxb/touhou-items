@@ -79,6 +79,8 @@ pub fn on_hit(shot: u32, owner: u32, victim: u32, kind: &str, damage: f32) -> f3
 
 /// Pays `levels` of experience, or first `tenths` of VEXP; creative pays nothing.
 pub(crate) fn pay_levels(host: &mut dyn ServerHost, p: &Caster, tenths: u32, levels: f32) -> bool {
+    let price = crate::wriggle::price(p.entity_id as u32);
+    let (tenths, levels) = ((tenths as f32 * price).ceil() as u32, levels * price);
     if p.free || p.game_mode == 1 || crate::vexp::take_tenths(host, p.uuid, tenths) {
         return true;
     }

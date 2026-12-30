@@ -391,6 +391,9 @@ pub fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// They all steer by the one state.
+    static TURN: Mutex<()> = Mutex::new(());
     use crate::pattern::Fire;
     use crate::vec::Rng;
 
@@ -432,6 +435,7 @@ mod tests {
 
     #[test]
     fn they_run_down_what_they_hunt() {
+        let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let at = v3(9.0, 3.0, 12.0);
         let all = [body(1, "minecraft:player", V3::ZERO), body(5, "minecraft:zombie", at), body(6, "minecraft:cow", v3(0.0, 0.0, 9.0))];
         let ahead = v3(0.0, 0.0, 1.0);
@@ -447,6 +451,7 @@ mod tests {
 
     #[test]
     fn they_go_round_a_wall() {
+        let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let at = v3(0.5, 1.5, 14.5);
         let all = [body(1, "minecraft:player", V3::ZERO), body(5, "minecraft:zombie", at)];
         let mut open = |c: [i32; 3]| !(c[2] == 7 && (-6..=6).contains(&c[0]) && c[1] < 5) && c[1] >= -1;
@@ -462,6 +467,7 @@ mod tests {
 
     #[test]
     fn they_leave_her_and_the_harmless_be() {
+        let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let all = [body(1, "minecraft:player", v3(0.0, 0.0, 2.0)), body(2, "minecraft:cow", v3(0.0, 0.0, 5.0)), body(3, "alice_dolls:doll", v3(0.0, 0.0, 6.0)), body(4, "minecraft:zombie", v3(2.0, 0.0, 6.0)), body(7, "minecraft:zombie", v3(0.0, 0.0, -6.0)), body(8, "minecraft:husk", v3(0.0, 0.0, 8.0))];
         assert_eq!(before(&all, 1, V3::ZERO, v3(0.0, 0.0, 1.0), 40.0, 0.75), vec![8, 4]);
     }

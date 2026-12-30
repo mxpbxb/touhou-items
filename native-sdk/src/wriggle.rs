@@ -1,7 +1,9 @@
-//! Wriggle's bugs. A few always keep her company, of whatever sort lives where she is. Some of them
-//! come up and stop part of a hit, and are gone; when she herself hits something hard, some go and
-//! sting it. Lunatic's Magic page asks for the two spells with their tags: [`GATHER_TAG`] calls more
-//! of them, [`FIRE_TAG`] sends those she has as danmaku that poisons.
+//! Wriggle's bugs. A few always keep her company, of whatever sort lives where she is, and each sort
+//! has its [`Job`]: bees and beetles go and sting what she hits hard, each with a venom of its own;
+//! butterflies and fireflies make her danmaku stronger and cheaper while they are about her, the
+//! rare ones changing it too; moths and grubs are the best at stopping a part of a hit. Lunatic's
+//! Magic page asks for the two spells with their tags: [`GATHER_TAG`] calls more of them,
+//! [`FIRE_TAG`] sends her butterflies, fireflies and cicadas as danmaku.
 //!
 //! No bug is an entity: [`crate::bugs`] draws them.
 
@@ -14,7 +16,7 @@ use crate::bugs::{self, Swarm};
 use crate::items::sound;
 use crate::sdk::{Caster, SpellHost};
 use crate::seiga::{has_tag, hunger, pay_levels, pe_boost};
-use crate::shot::{form, shot_full};
+use crate::shot::{Shot, form, shot_full, special};
 use crate::vec::{Rng, V3, angle, v3};
 
 pub const GATHER_TAG: &str = "thkaguyamod.wriggle_gather";
@@ -31,14 +33,15 @@ const COMES: u64 = 8 * 20;
 pub const MOST: usize = 24;
 pub const CALLED: usize = 6;
 
-/// How often they stop a hit, how much of it each stops, and the ticks until they may again.
+/// How often they stop a hit, with a moth or grub among them and without, and the ticks until they
+/// may again.
+const GUARDS_STOP: f32 = 0.5;
 const STOPS: f32 = 0.30;
-const EACH_STOPS: f32 = 4.0;
 const STOP_REST: u64 = 10;
 /// A hit of hers has to do more than this for them to join in: not a fist's.
 pub const HARD: f32 = 3.0;
 const STING_REST: u64 = 30;
-/// Poison a sting, in ticks: one of danmaku's, or for each bug that goes.
+/// Poison of a shot of hers, in ticks.
 const POISON: i32 = 3 * 20;
 const DIVE: u64 = 16;
 
@@ -51,8 +54,111 @@ const FIRE_TENTHS: u32 = 5;
 const FIRE_LEVELS: f32 = 0.25;
 const FIRE_REST: u64 = 20;
 const VOLLEY: usize = 8;
-const BUG_DAMAGE: f32 = 4.0;
-const TRAIL_DAMAGE: f32 = 2.0;
+/// The most all of them together add to her danmaku, and take off its price.
+const MOST_POWER: f32 = 0.4;
+const MOST_CHEAPER: f32 = 0.4;
+/// The most shots Emerald Peacocks add to a volley.
+const MOST_EXTRA: usize = 8;
+
+/// What a bug does for her.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Job {
+    Sting,
+    /// Strengthens her danmaku, and becomes it.
+    Shoot,
+    Guard,
+}
+
+pub fn job(kind: u8) -> Job {
+    use bugs::*;
+    match kind {
+        BEE | TROPICAL_BEE | ICY_BEE | SINISTER_BEE | END_BEE | FIRE_BEETLE | ICE_BEETLE => Job::Sting,
+        ATLAS_MOTH | BRIMSTONE_MOTH | GRUB | CATERPILLAR => Job::Guard,
+        _ => Job::Shoot,
+    }
+}
+
+/// Comes a quarter as often as the others of its job.
+fn rare(kind: u8) -> bool {
+    use bugs::*;
+    matches!(kind, SINISTER_BEE | FIRE_BEETLE | ICE_BEETLE | BLUE_MORPHO | POSTMAN | EMERALD_PEACOCK | GOZORA_AZURE)
+}
+
+/// How much of a hit one stops; those that sting stop none.
+fn stops(kind: u8) -> f32 {
+    use bugs::*;
+    match kind {
+        ATLAS_MOTH => 8.0,
+        BRIMSTONE_MOTH => 7.0,
+        GRUB => 6.0,
+        CATERPILLAR => 5.0,
+        _ if job(kind) == Job::Sting => 0.0,
+        _ => 2.0,
+    }
+}
+
+/// What a sting leaves: an effect, its level above the first, and its ticks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Venom {
+    Effect(&'static str, u8, i32),
+    Burns(i32),
+    Freezes(i32),
+}
+
+fn venom(kind: u8) -> &'static [Venom] {
+    use Venom::*;
+    use bugs::*;
+    match kind {
+        TROPICAL_BEE => &[Effect("minecraft:poison", 1, 3 * 20)],
+        ICY_BEE => &[Effect("minecraft:poison", 0, 3 * 20), Effect("minecraft:slowness", 1, 3 * 20)],
+        END_BEE => &[Effect("minecraft:poison", 1, 5 * 20)],
+        SINISTER_BEE => &[Effect("minecraft:wither", 1, 4 * 20)],
+        FIRE_BEETLE => &[Burns(5 * 20)],
+        ICE_BEETLE => &[Freezes(4 * 20), Effect("minecraft:slowness", 2, 4 * 20)],
+        _ => &[Effect("minecraft:poison", 0, 4 * 20)],
+    }
+}
+
+/// How much harder her danmaku hits for one of them, and how much cheaper it is.
+fn boon(kind: u8) -> (f32, f32) {
+    use bugs::*;
+    match kind {
+        FIREFLY | SPECKLED_WOOD => (0.02, 0.02),
+        MONARCH | CITRUS_SWALLOW => (0.03, 0.01),
+        CABBAGE_WHITE => (0.01, 0.03),
+        BLUE_MORPHO | POSTMAN => (0.06, 0.02),
+        EMERALD_PEACOCK => (0.04, 0.04),
+        GOZORA_AZURE => (0.03, 0.06),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// One sent as danmaku: its damage, speed and special, and the shots beside it: how many, their form,
+/// colour and damage.
+struct Sent {
+    damage: f32,
+    speed: f64,
+    special: i32,
+    beside: (u32, u8, u8, f32),
+}
+
+fn sent(kind: u8) -> Sent {
+    use crate::items::color;
+    use bugs::*;
+    let (damage, speed, special, beside) = match kind {
+        FIREFLY => (4.0, 0.9, 0, (2, form::SMALL, color::YELLOW, 2.0)),
+        MONARCH => (5.0, 0.9, 0, (2, form::SMALL, color::ORANGE, 2.0)),
+        CABBAGE_WHITE => (4.0, 1.0, 0, (3, form::TINY, color::WHITE, 1.5)),
+        SPECKLED_WOOD => (4.0, 0.9, 0, (3, form::SMALL, color::ORANGE, 1.5)),
+        CITRUS_SWALLOW => (5.0, 1.0, 0, (2, form::RICE, color::YELLOW, 2.0)),
+        BLUE_MORPHO => (8.0, 1.0, 0, (3, form::CRYSTAL, color::BLUE, 3.0)),
+        POSTMAN => (7.0, 0.9, special::IGNITE, (3, form::SCALE, color::RED, 2.5)),
+        EMERALD_PEACOCK => (6.0, 0.9, 0, (5, form::RICE, color::GREEN, 2.0)),
+        GOZORA_AZURE => (6.0, 1.4, 0, (3, form::OVAL, color::AQUA, 2.5)),
+        _ => (4.0, 0.9, 0, (2, form::SMALL, color::GREEN, 2.0)),
+    };
+    Sent { damage, speed, special, beside }
+}
 
 struct Bugs {
     me: u32,
@@ -71,8 +177,8 @@ struct State {
     by: HashMap<u128, Bugs>,
     hers: HashMap<u32, u128>,
     ready: HashMap<(u128, bool), u64>,
-    /// Whom to sting, and for how many ticks of poison.
-    stings: Vec<(u32, i32)>,
+    /// Whom to sting, and with what.
+    stings: Vec<(u32, Venom)>,
     /// Where bugs stopped a hit since the last tick.
     stopped: Vec<u128>,
     ours: HashSet<u32>,
@@ -96,49 +202,84 @@ impl State {
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::new()));
 static TOLD: LazyLock<Mutex<HashMap<u128, Vec<u8>>>> = LazyLock::new(Default::default);
 
-/// What lives in `biome`, by day or night.
+/// What lives in `biome`, by day or night: some of every job.
 pub fn natives(dimension: &str, biome: &str, night: bool) -> &'static [u8] {
     use bugs::*;
     let b = biome.rsplit(':').next().unwrap_or(biome);
     let any = |of: &[&str]| of.iter().any(|w| b.contains(w));
     if dimension == "minecraft:the_end" {
-        &[END_BEE, GOZORA_AZURE]
+        &[END_BEE, SINISTER_BEE, GOZORA_AZURE, FIREFLY, ATLAS_MOTH]
     } else if dimension == "minecraft:the_nether" {
-        &[FIRE_BEETLE, SINISTER_BEE, ATLAS_MOTH, POSTMAN]
+        &[FIRE_BEETLE, SINISTER_BEE, POSTMAN, FIREFLY, ATLAS_MOTH, BRIMSTONE_MOTH]
     } else if any(&["lush_caves"]) {
-        &[FIREFLY, EMERALD_PEACOCK, TROPICAL_BEE, FIREFLY]
+        &[TROPICAL_BEE, FIREFLY, EMERALD_PEACOCK, GRUB, CATERPILLAR]
     } else if any(&["deep_dark", "caves"]) {
-        &[GRUB, FIREFLY]
+        &[BEE, SINISTER_BEE, FIREFLY, GRUB]
     } else if any(&["swamp"]) {
-        if night { &[FIREFLY] } else { &[FIREFLY, EMERALD_PEACOCK, CICADA] }
+        if night { &[BEE, SINISTER_BEE, FIREFLY, GRUB] } else { &[BEE, FIREFLY, EMERALD_PEACOCK, CICADA, GRUB] }
     } else if any(&["jungle"]) {
-        if night { &[FIREFLY, ATLAS_MOTH] } else { &[BLUE_MORPHO, POSTMAN, TROPICAL_BEE, EMERALD_PEACOCK, CICADA, CATERPILLAR] }
+        if night { &[TROPICAL_BEE, SINISTER_BEE, FIREFLY, ATLAS_MOTH] } else { &[TROPICAL_BEE, MONARCH, BLUE_MORPHO, POSTMAN, EMERALD_PEACOCK, CICADA, CATERPILLAR] }
     } else if any(&["desert", "badlands", "savanna"]) {
-        if night { &[BRIMSTONE_MOTH, ATLAS_MOTH] } else { &[MONARCH, CITRUS_SWALLOW] }
+        if night { &[BEE, FIRE_BEETLE, FIREFLY, BRIMSTONE_MOTH, ATLAS_MOTH] } else { &[BEE, FIRE_BEETLE, MONARCH, CITRUS_SWALLOW, GRUB] }
     } else if any(&["snow", "frozen", "ice", "jagged", "grove"]) && !any(&["cherry"]) {
-        &[ICY_BEE, CABBAGE_WHITE, GOZORA_AZURE]
+        &[ICY_BEE, ICE_BEETLE, CABBAGE_WHITE, GOZORA_AZURE, GRUB, ATLAS_MOTH]
     } else if any(&["ocean", "beach", "shore", "river", "stony", "windswept"]) {
-        if night { &[FIREFLY, BRIMSTONE_MOTH] } else { &[GOZORA_AZURE, CABBAGE_WHITE] }
+        if night { &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH] } else { &[BEE, CABBAGE_WHITE, GOZORA_AZURE, GRUB] }
     } else if any(&["pale_garden"]) {
-        &[ATLAS_MOTH, SPECKLED_WOOD]
+        &[BEE, SINISTER_BEE, SPECKLED_WOOD, ATLAS_MOTH]
     } else if any(&["forest", "taiga"]) && !any(&["flower"]) {
-        if night { &[FIREFLY, FIREFLY, BRIMSTONE_MOTH] } else { &[SPECKLED_WOOD, BEE, CICADA, CITRUS_SWALLOW, CATERPILLAR] }
+        if night { &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH] } else { &[BEE, SPECKLED_WOOD, CITRUS_SWALLOW, CICADA, EMERALD_PEACOCK, CATERPILLAR] }
     } else if night {
-        &[FIREFLY, BRIMSTONE_MOTH]
+        &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH]
     } else {
         // Plains, meadows, flower forests, cherry groves, and what no list knows.
-        &[BEE, MONARCH, CABBAGE_WHITE, BEE]
+        &[BEE, MONARCH, CABBAGE_WHITE, BLUE_MORPHO, CATERPILLAR]
     }
 }
 
-fn pick(rng: &mut Rng, from: &[u8]) -> u8 {
-    from[rng.int(from.len().max(1) as u32) as usize % from.len().max(1)]
+/// One of `from` with the job `of`, the rare ones less often.
+fn pick(rng: &mut Rng, from: &[u8], of: Job) -> u8 {
+    let weight = |k: u8| if rare(k) { 1 } else { 4 };
+    let fit = || from.iter().copied().filter(|k| job(*k) == of);
+    let mut left = rng.int(fit().map(weight).sum::<u32>().max(1));
+    for k in fit() {
+        if left < weight(k) {
+            return k;
+        }
+        left -= weight(k);
+    }
+    from.first().copied().unwrap_or(bugs::FIREFLY)
 }
 
-/// How many bugs a hit of `amount` takes to stop, of `have`, and what is left of it.
-pub fn stop(amount: f32, have: usize) -> (usize, f32) {
-    let n = ((amount / EACH_STOPS).ceil().max(1.0) as usize).min(3).min(have);
-    (n, (amount - EACH_STOPS * n as f32).max(0.0))
+/// The next to come: of the job she has the fewest for.
+fn next(rng: &mut Rng, have: &[u8], from: &[u8]) -> u8 {
+    let of = [Job::Shoot, Job::Sting, Job::Guard].into_iter().min_by_key(|j| have.iter().filter(|k| job(**k) == *j).count());
+    pick(rng, from, of.unwrap_or(Job::Shoot))
+}
+
+impl Bugs {
+    /// Bug `i` is gone; those off stinging keep their places.
+    fn lose(&mut self, i: usize) -> u8 {
+        self.dives.retain(|d| usize::from(d.0) != i);
+        for d in &mut self.dives {
+            d.0 -= u8::from(usize::from(d.0) > i);
+        }
+        self.kinds.remove(i)
+    }
+}
+
+/// Which of `kinds` stop a hit of `amount`, three at the most, and what is left of it: the least of
+/// them that stops it all, else the best there is.
+pub fn stop(amount: f32, kinds: &[u8]) -> (Vec<usize>, f32) {
+    let (mut gone, mut left) = (Vec::new(), amount);
+    while left > 0.0 && gone.len() < 3 {
+        let free = || (0..kinds.len()).filter(|i| stops(kinds[*i]) > 0.0 && !gone.contains(i));
+        let by = |a: &usize, b: &usize| stops(kinds[*a]).total_cmp(&stops(kinds[*b]));
+        let Some(i) = free().filter(|i| stops(kinds[*i]) >= left).min_by(by).or_else(|| free().max_by(by)) else { break };
+        left = (left - stops(kinds[i])).max(0.0);
+        gone.push(i);
+    }
+    (gone, left)
 }
 
 /// A hit of `amount` on `victim`: what is left of it once her bugs have had a say.
@@ -150,20 +291,108 @@ pub fn guarded(victim: u32, causing: i32, kind: &str, amount: f32) -> f32 {
     let s = &mut *s;
     let Some(uuid) = s.hers.get(&victim).copied() else { return amount };
     let Some(b) = s.by.get_mut(&uuid) else { return amount };
-    if b.kinds.is_empty() || s.now < b.stop_at {
+    if s.now < b.stop_at || b.kinds.iter().all(|k| stops(*k) <= 0.0) {
         return amount;
     }
     b.stop_at = s.now + STOP_REST;
-    if s.rng.float() >= STOPS {
+    let often = if b.kinds.iter().any(|k| job(*k) == Job::Guard) { GUARDS_STOP } else { STOPS };
+    if s.rng.float() >= often {
         return amount;
     }
-    let (n, left) = stop(amount, b.kinds.len());
-    b.kinds.truncate(b.kinds.len() - n);
-    let last = b.kinds.len();
-    b.dives.retain(|d| usize::from(d.0) < last);
+    let (mut gone, left) = stop(amount, &b.kinds);
+    gone.sort_unstable();
+    for i in gone.into_iter().rev() {
+        b.lose(i);
+    }
     b.next = b.next.max(s.now + COMES);
     s.stopped.push(uuid);
     left
+}
+
+/// What the butterflies and fireflies about `me` make of her danmaku.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Boons {
+    power: f32,
+    cheaper: f32,
+    /// Blue Morphos turn some of its small shots into butterflies, Postmen set some alight, Gozora
+    /// Azures speed it up, and each Emerald Peacock adds two shots to a volley.
+    butterflies: bool,
+    burns: bool,
+    quick: bool,
+    extra: usize,
+}
+
+fn boons_of(kinds: &[u8]) -> Boons {
+    let (power, cheaper) = kinds.iter().map(|k| boon(*k)).fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+    Boons {
+        power: 1.0 + power.min(MOST_POWER),
+        cheaper: 1.0 - cheaper.min(MOST_CHEAPER),
+        butterflies: kinds.contains(&bugs::BLUE_MORPHO),
+        burns: kinds.contains(&bugs::POSTMAN),
+        quick: kinds.contains(&bugs::GOZORA_AZURE),
+        extra: (2 * kinds.iter().filter(|k| **k == bugs::EMERALD_PEACOCK).count()).min(MOST_EXTRA),
+    }
+}
+
+fn boons(me: u32) -> Option<Boons> {
+    let s = STATE.lock().ok()?;
+    s.by.get(s.hers.get(&me)?).map(|b| boons_of(&b.kinds))
+}
+
+/// How many times as hard the danmaku of `me` hits, and what is left of its price, for her bugs.
+pub fn power(me: u32) -> f32 {
+    boons(me).map_or(1.0, |b| b.power)
+}
+
+pub fn price(me: u32) -> f32 {
+    boons(me).map_or(1.0, |b| b.cheaper)
+}
+
+/// A volley of `me`, about to be fired, made better by her bugs; what they add comes last.
+pub fn better(me: u32, out: &mut Vec<Shot>, rng: &mut Rng) {
+    if let Some(b) = boons(me) {
+        improve(b, out, rng);
+    }
+}
+
+fn improve(b: Boons, out: &mut Vec<Shot>, rng: &mut Rng) {
+    let fired = out.len();
+    for (i, s) in out.iter_mut().enumerate() {
+        s.damage *= b.power;
+        let plain = matches!(s.form, form::SMALL | form::TINY | form::MEDIUM | form::CIRCLE | form::SCALE | form::RICE | form::OVAL);
+        if b.butterflies && plain && i % 2 == 0 {
+            s.form = form::BUTTERFLY;
+            s.color = crate::items::color::BLUE;
+            s.damage *= 1.2;
+        }
+        if b.burns && s.special == 0 && i % 3 == 0 {
+            s.special = special::IGNITE;
+        }
+        if b.quick && s.laser == 0 {
+            s.motion = s.motion * 1.25;
+            s.first_speed *= 1.25;
+            s.limit *= 1.25;
+        }
+    }
+    for i in 0..b.extra.min(4 * fired) {
+        let mut s = out[i % fired].clone();
+        if s.laser != 0 {
+            continue;
+        }
+        let speed = s.motion.length();
+        let off = v3(rng.float() as f64 - 0.5, rng.float() as f64 - 0.5, rng.float() as f64 - 0.5) * 0.3;
+        if s.angle.length() < 1e-6 {
+            continue;
+        }
+        s.angle = (s.angle.normalize() + off).normalize();
+        s.motion = s.angle * speed;
+        s.form = form::RICE;
+        s.color = crate::items::color::GREEN;
+        s.size = 0.25;
+        s.special = 0;
+        s.damage *= 0.5;
+        out.push(s);
+    }
 }
 
 /// She hit `victim` for `amount`: some of them go and sting it.
@@ -178,11 +407,18 @@ pub fn struck(causing: i32, victim: u32, amount: f32) {
     if b.kinds.is_empty() || s.now < b.sting_at {
         return;
     }
+    let mut stingers: Vec<usize> = (0..b.kinds.len()).filter(|i| job(b.kinds[*i]) == Job::Sting).collect();
+    if stingers.is_empty() {
+        return;
+    }
     b.sting_at = s.now + STING_REST;
-    let n = (1 + s.rng.int(3) as usize).min(b.kinds.len());
-    let first = s.rng.int(b.kinds.len() as u32) as usize;
-    b.dives = (0..n).map(|i| (((first + i) % b.kinds.len()) as u8, victim, s.now + DIVE)).collect();
-    s.stings.push((victim, POISON * n as i32));
+    let first = s.rng.int(stingers.len() as u32) as usize;
+    stingers.rotate_left(first);
+    stingers.truncate(1 + s.rng.int(3) as usize);
+    b.dives = stingers.iter().map(|i| (*i as u8, victim, s.now + DIVE)).collect();
+    for i in stingers {
+        s.stings.extend(venom(b.kinds[i]).iter().map(|v| (victim, *v)));
+    }
 }
 
 /// A shot of hers landed.
@@ -190,16 +426,45 @@ pub fn hit(shot: u32, victim: u32) {
     if let Ok(mut s) = STATE.lock()
         && s.ours.contains(&shot)
     {
-        s.stings.push((victim, POISON));
+        s.stings.push((victim, Venom::Effect("minecraft:poison", 0, POISON)));
     }
 }
 
-fn poison(host: &mut dyn ServerHost, victim: u32, ticks: i32) {
-    let Some(living) = host.entity(victim).and_then(|e| host.living(e)) else { return };
-    if living.health(host).is_some_and(|h| h > 0.0)
-        && let Some(key) = host.effect_key("minecraft:poison")
-    {
-        living.add_effect(host, &ActiveEffect::new(key, ticks, 0, false, true, true));
+/// The same venom again on the same victim lasts longer.
+fn together(stings: Vec<(u32, Venom)>) -> Vec<(u32, Venom)> {
+    let mut out: Vec<(u32, Venom)> = Vec::new();
+    for (victim, v) in stings {
+        let same = out.iter_mut().filter(|o| o.0 == victim).find_map(|o| match (&mut o.1, v) {
+            (Venom::Effect(a, l, t), Venom::Effect(b, m, n)) if *a == b && *l == m => Some((t, n)),
+            (Venom::Burns(t), Venom::Burns(n)) | (Venom::Freezes(t), Venom::Freezes(n)) => Some((t, n)),
+            _ => None,
+        });
+        match same {
+            Some((t, n)) => *t += n,
+            None => out.push((victim, v)),
+        }
+    }
+    out
+}
+
+fn sting(host: &mut dyn ServerHost, victim: u32, venom: Venom) {
+    let Some(e) = host.entity(victim) else { return };
+    let Some(living) = host.living(e).filter(|l| l.health(host).is_some_and(|h| h > 0.0)) else { return };
+    match venom {
+        Venom::Effect(id, level, ticks) => {
+            if let Some(key) = host.effect_key(id) {
+                living.add_effect(host, &ActiveEffect::new(key, ticks, i32::from(level), false, true, true));
+            }
+        }
+        Venom::Burns(ticks) => {
+            if e.fire_immune(host) != Some(true) {
+                let _ = e.set_remaining_fire_ticks(host, ticks);
+            }
+        }
+        // Frozen through from 140 on, and it thaws two a tick.
+        Venom::Freezes(ticks) => {
+            let _ = e.set_ticks_frozen(host, 140 + 2 * ticks);
+        }
     }
 }
 
@@ -243,7 +508,8 @@ fn gather(host: &mut dyn ServerHost, p: &Caster, now: u64) {
         let s = &mut *s;
         if let Some(b) = s.by.get_mut(&p.uuid) {
             for _ in 0..CALLED.min(MOST.saturating_sub(b.kinds.len())) {
-                b.kinds.push(pick(&mut s.rng, b.natives));
+                let bug = next(&mut s.rng, &b.kinds, b.natives);
+                b.kinds.push(bug);
             }
         }
     }
@@ -256,8 +522,8 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     if waits(host, p, false, now) {
         return;
     }
-    if count(p) == 0 {
-        host.action_bar(p.uuid, Text::literal("No bugs to send: gather some first"));
+    if !STATE.lock().is_ok_and(|s| s.by.get(&p.uuid).is_some_and(|b| b.kinds.iter().any(|k| job(*k) == Job::Shoot))) {
+        host.action_bar(p.uuid, Text::literal("No butterflies or fireflies to send: gather some first"));
         return;
     }
     if !pay_levels(host, p, FIRE_TENTHS, FIRE_LEVELS) {
@@ -266,29 +532,30 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     }
     let me = p.entity_id as u32;
     let boost = pe_boost(host, me);
-    let sent = STATE
+    let gone = STATE
         .lock()
         .ok()
         .and_then(|mut s| {
             let b = s.by.get_mut(&p.uuid)?;
-            let keep = b.kinds.len().saturating_sub(VOLLEY);
-            b.dives.retain(|d| usize::from(d.0) < keep);
-            Some(b.kinds.split_off(keep))
+            let of: Vec<usize> = (0..b.kinds.len()).rev().filter(|i| job(b.kinds[*i]) == Job::Shoot).take(VOLLEY).collect();
+            Some(of.into_iter().map(|i| b.lose(i)).collect::<Vec<u8>>())
         })
         .unwrap_or_default();
     let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height) - 0.1, 0.0) + angle(p.yaw, p.pitch) * 0.8;
-    let n = sent.len() as f32;
+    let n = gone.len() as f32;
     let ids = crate::fire_now(&p.dimension, me, |f| {
-        for (i, kind) in sent.iter().enumerate() {
+        for (i, kind) in gone.iter().enumerate() {
+            let s = sent(*kind);
             let aside = (i as f32 - (n - 1.0) / 2.0) * 7.0;
             let up = (f.rng.float() - 0.5) * 10.0;
             let way = angle(p.yaw + aside, (p.pitch + up).clamp(-90.0, 90.0));
             let delay = (i as i32 % 4) * 2;
-            let bug = shot_full(form::BUG + *kind / 16, *kind % 16, 0.5, BUG_DAMAGE * boost, delay, delay + 50, 0);
-            f.shot(from, way, 0.0, 0.9, 1.4, 0.03, V3::ZERO, bug);
-            for k in 1..=2 {
-                let trail = shot_full(form::SMALL, crate::items::color::GREEN, 0.2, TRAIL_DAMAGE * boost, delay + 2 * k, delay + 45, 0);
-                let off = angle(p.yaw + aside + (f.rng.float() - 0.5) * 8.0, (p.pitch + up).clamp(-90.0, 90.0));
+            let bug = shot_full(form::BUG + *kind / 16, *kind % 16, 0.5, s.damage * boost, delay, delay + 50, s.special);
+            f.shot(from, way, 0.0, s.speed, s.speed + 0.5, 0.03, V3::ZERO, bug);
+            let (many, shape, tint, harm) = s.beside;
+            for k in 1..=many as i32 {
+                let trail = shot_full(shape, tint, 0.2, harm * boost, delay + 2 * k, delay + 45, 0);
+                let off = angle(p.yaw + aside + (f.rng.float() - 0.5) * (4.0 * many as f32), (p.pitch + up).clamp(-90.0, 90.0));
                 f.shot(from, off, 0.0, 0.8, 1.2, 0.03, V3::ZERO, trail);
             }
         }
@@ -352,13 +619,14 @@ pub fn tick(host: &mut dyn ServerHost) {
                 b.natives = live;
                 // A stranger here goes home, and one that lives here comes.
                 if let Some(i) = b.kinds.iter().position(|k| !live.contains(k)) {
-                    b.kinds[i] = pick(&mut s.rng, live);
+                    b.kinds[i] = pick(&mut s.rng, live, job(b.kinds[i]));
                 }
             }
             if b.kinds.len() >= COMPANY {
                 b.next = now + COMES;
             } else if now >= b.next {
-                b.kinds.push(pick(&mut s.rng, b.natives));
+                let bug = next(&mut s.rng, &b.kinds, b.natives);
+                b.kinds.push(bug);
                 b.next = now + COMES;
             }
             b.dives.retain(|d| now < d.2);
@@ -390,8 +658,8 @@ pub fn tick(host: &mut dyn ServerHost) {
         swarms.sort_by_key(|w| w.1.owner);
         (std::mem::take(&mut s.stings), std::mem::take(&mut s.stopped), swarms)
     };
-    for (victim, ticks) in stings {
-        poison(host, victim, ticks);
+    for (victim, venom) in together(stings) {
+        sting(host, victim, venom);
     }
     for id in stopped {
         if let Some(p) = casters.iter().find(|p| p.uuid == id) {
@@ -437,11 +705,78 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_bug_stops_a_share_and_never_more_than_three() {
-        assert_eq!(stop(3.0, 24), (1, 0.0));
-        assert_eq!(stop(6.0, 24), (2, 0.0));
-        assert_eq!(stop(30.0, 24), (3, 18.0));
-        assert_eq!(stop(30.0, 1), (1, 26.0));
+    fn moths_and_grubs_stop_the_most_and_stingers_nothing() {
+        use bugs::*;
+        assert_eq!(stop(3.0, &[BEE, FIREFLY, ATLAS_MOTH, CATERPILLAR]), (vec![3], 0.0), "the least that will do");
+        assert_eq!(stop(30.0, &[ATLAS_MOTH, MONARCH, BRIMSTONE_MOTH, GRUB, BEE]), (vec![0, 2, 3], 9.0));
+        assert_eq!(stop(5.0, &[FIREFLY]), (vec![0], 3.0));
+        assert_eq!(stop(5.0, &[BEE, FIRE_BEETLE]), (vec![], 5.0));
+    }
+
+    #[test]
+    fn each_that_stings_has_a_venom_of_its_own() {
+        use bugs::*;
+        let all: Vec<u8> = (0..=7).chain(10..=22).filter(|k| job(*k) == Job::Sting).collect();
+        assert_eq!(all.len(), 7);
+        for (i, a) in all.iter().enumerate() {
+            assert_eq!(boon(*a), (0.0, 0.0));
+            assert!(all[i + 1..].iter().all(|b| venom(*a) != venom(*b)), "{a}");
+        }
+        let two = together([BEE, BEE, FIRE_BEETLE].iter().flat_map(|k| venom(*k).iter().map(|v| (9, *v))).collect());
+        assert_eq!(two, vec![(9, Venom::Effect("minecraft:poison", 0, 160)), (9, Venom::Burns(100))]);
+    }
+
+    #[test]
+    fn butterflies_better_her_danmaku() {
+        use bugs::*;
+        let volley = || {
+            let mut out = Vec::new();
+            let mut rng = Rng::new(3);
+            let mut f = crate::pattern::Fire { out: &mut out, rng: &mut rng };
+            for _ in 0..6 {
+                f.shot(V3::ZERO, v3(0.0, 0.0, 1.0), 0.0, 1.0, 1.0, 0.0, V3::ZERO, shot_full(form::SMALL, 0, 0.3, 10.0, 0, 50, 0));
+            }
+            out
+        };
+        assert_eq!(boons_of(&[BEE, CICADA, ATLAS_MOTH]), Boons { power: 1.0, cheaper: 1.0, butterflies: false, burns: false, quick: false, extra: 0 });
+        let most = boons_of(&[POSTMAN; 24]);
+        assert!((most.power - 1.4).abs() < 1e-6 && most.cheaper >= 0.6);
+        let mut out = volley();
+        improve(boons_of(&[FIREFLY, FIREFLY]), &mut out, &mut Rng::new(1));
+        assert!(out.len() == 6 && out.iter().all(|s| (s.damage - 10.4).abs() < 1e-3 && s.form == form::SMALL));
+        let mut out = volley();
+        improve(boons_of(&[BLUE_MORPHO, POSTMAN, EMERALD_PEACOCK, GOZORA_AZURE]), &mut out, &mut Rng::new(1));
+        assert_eq!(out.len(), 8);
+        assert!(out[..6].iter().any(|s| s.form == form::BUTTERFLY) && out[..6].iter().any(|s| s.form == form::SMALL));
+        assert_eq!(out.iter().filter(|s| s.special == special::IGNITE).count(), 2);
+        assert!((out[1].motion.length() - 1.25).abs() < 1e-6);
+        assert!(out[6..].iter().all(|s| s.form == form::RICE && s.motion.length() > 1.2));
+        improve(most, &mut Vec::new(), &mut Rng::new(1));
+    }
+
+    #[test]
+    fn those_that_come_share_the_work() {
+        let mut rng = Rng::new(9);
+        let live = natives("minecraft:overworld", "minecraft:plains", true);
+        let mut have = Vec::new();
+        for _ in 0..24 {
+            let bug = next(&mut rng, &have, live);
+            have.push(bug);
+        }
+        for of in [Job::Sting, Job::Shoot, Job::Guard] {
+            assert_eq!(have.iter().filter(|k| job(**k) == of).count(), 8);
+        }
+        let wither = (0..4000).filter(|_| pick(&mut rng, live, Job::Sting) == bugs::SINISTER_BEE).count();
+        assert!((600..1000).contains(&wither), "{wither}");
+    }
+
+    #[test]
+    fn one_lost_leaves_the_others_their_dives() {
+        let mut b = Bugs { me: 1, dimension: String::new(), kinds: vec![1, 0, 1, 14], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![(0, 5, 9), (2, 5, 9)] };
+        assert_eq!(b.lose(1), 0);
+        assert_eq!(b.dives, vec![(0, 5, 9), (1, 5, 9)]);
+        b.lose(0);
+        assert_eq!((b.dives, b.kinds), (vec![(0, 5, 9)], vec![1, 14]));
     }
 
     #[test]
@@ -450,10 +785,11 @@ mod tests {
         for biome in ["minecraft:plains", "minecraft:swamp", "minecraft:jungle", "minecraft:snowy_plains", "minecraft:cherry_grove", "x:odd", ""] {
             for night in [false, true] {
                 let n = natives(over, biome, night);
-                assert!(!n.is_empty() && !n.contains(&8) && !n.contains(&9) && n.iter().all(|k| *k <= bugs::END_BEE));
+                assert!(!n.is_empty() && !n.contains(&8) && !n.contains(&9) && n.iter().all(|k| *k <= bugs::ICE_BEETLE));
+                assert!([Job::Sting, Job::Shoot, Job::Guard].iter().all(|j| n.iter().any(|k| job(*k) == *j)), "{biome} {night}");
             }
         }
-        assert_eq!(natives(over, "minecraft:swamp", true), &[bugs::FIREFLY]);
+        assert!(natives(over, "minecraft:snowy_plains", false).contains(&bugs::ICE_BEETLE));
         assert!(natives(over, "minecraft:meadow", false).contains(&bugs::BEE));
         assert!(natives(over, "minecraft:deep_dark", false).contains(&bugs::GRUB));
         assert!(natives("minecraft:the_end", "minecraft:the_end", false).contains(&bugs::END_BEE));
@@ -473,7 +809,7 @@ mod tests {
         struck(66_001, 7, 6.0);
         struck(66_001, 7, 6.0);
         let s = STATE.lock().unwrap();
-        assert_eq!(s.stings.len(), 1);
+        assert_eq!(s.stings.len(), s.by[&5].dives.len());
         assert!((1..=3).contains(&s.by[&5].dives.len()));
         // What isn't hers is hurt as ever.
         drop(s);

@@ -90,7 +90,7 @@ Murasa's Anchor uses the anchor model and texture of Eureka! Ships (Valkyrien Sk
 Apache License 2.0 (`extra/LICENSE-Eureka.txt`).
 
 Wriggle's bees, butterflies and moths wear Forestry's textures (SirSengir and contributors), under the
-GNU LGPL v3. Her fireflies, cicadas and fire beetles are Twilight Forest's (Benimatic and the
+GNU LGPL v3. Her fireflies, cicadas, fire beetles and (recoloured) icy beetles are Twilight Forest's (Benimatic and the
 Twilight Forest team), all rights reserved, used with permission; her caterpillars and grubs are Minecraft's endermite, recoloured. Kogasa's
 Parasol is Yuuka's, in blue, and Ran's Shikigami Card is Touhou Little Maid's red fox scroll
 (CC BY-NC-SA 4.0). Suwako's Iron Ring is Twilight Forest's, and the stone frog of her spell is

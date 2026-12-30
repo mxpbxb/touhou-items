@@ -36,8 +36,10 @@ pub const TROPICAL_BEE: u8 = 18;
 pub const ICY_BEE: u8 = 19;
 pub const SINISTER_BEE: u8 = 20;
 pub const END_BEE: u8 = 21;
+/// The fire beetle, in blue.
+pub const ICE_BEETLE: u8 = 22;
 
-pub const SPRITES: [&str; 20] = [
+pub const SPRITES: [&str; 21] = [
     "thkaguyamod:entity/bug/firefly",
     "thkaguyamod:entity/bug/honey_bee",
     "thkaguyamod:entity/bug/caterpillar",
@@ -58,12 +60,13 @@ pub const SPRITES: [&str; 20] = [
     "thkaguyamod:entity/bug/icy_bee",
     "thkaguyamod:entity/bug/sinister_bee",
     "thkaguyamod:entity/bug/end_bee",
+    "thkaguyamod:entity/bug/icy_beetle",
 ];
 
 fn sprite(kind: u8) -> &'static str {
     SPRITES[match kind {
         0..=7 => usize::from(kind),
-        10..=21 => usize::from(kind) - 2,
+        10..=22 => usize::from(kind) - 2,
         _ => 0,
     }]
 }
@@ -245,7 +248,7 @@ const BEE_PIECES: [([f32; 3], [f32; 2], [f64; 3]); 8] = [
 ];
 
 fn crawls(kind: u8) -> bool {
-    matches!(kind, CATERPILLAR | GRUB | FIRE_BEETLE)
+    matches!(kind, CATERPILLAR | GRUB | FIRE_BEETLE | ICE_BEETLE)
 }
 
 /// Draws a bug of `kind` at `at` going `way`; `time` in ticks moves its wings, `shade` is the light on it.
@@ -287,7 +290,7 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
                 cube(out, tex, tail(7.0, 1.7 + buzz), turned, [8.0, 1.0, 8.0], [20.0, 0.0], sheet, k, argb);
             }
         }
-        FIRE_BEETLE => {
+        FIRE_BEETLE | ICE_BEETLE => {
             let k = 0.016;
             let sheet = [64.0, 32.0];
             let mid = at + u * (4.0 * k);
@@ -443,7 +446,7 @@ mod tests {
 
     #[test]
     fn every_bug_is_drawn_small_and_where_it_is() {
-        for kind in (0..=7).chain(10..=21) {
+        for kind in (0..=7).chain(10..=22) {
             let mut b = Batch::new();
             let at = v3(10.0, 64.0, -5.0);
             one(&mut b, kind, at, v3(1.0, 0.0, 0.2), 13.0, 1.0, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0));

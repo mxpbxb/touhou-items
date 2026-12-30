@@ -261,14 +261,19 @@ fn fire_now(dimension: &str, owner: u32, f: impl FnOnce(&mut Fire)) -> Vec<u32> 
         out: &mut out,
         rng: &mut server.rng,
     });
+    let fired = out.len();
+    wriggle::better(owner, &mut out, &mut server.rng);
     let boost = enchants::current();
-    for mut shot in out {
+    for (i, mut shot) in out.into_iter().enumerate() {
         boost.apply(&mut shot);
         shot.owner = owner;
         shot.by_player = true;
         shot.dirty = true;
         let shot = server.give_id(shot);
-        ids.push(shot.id);
+        // What her bugs add goes its own way.
+        if i < fired {
+            ids.push(shot.id);
+        }
         server.queued.push((dimension.to_owned(), shot));
     }
     ids
@@ -1180,7 +1185,9 @@ pub(crate) fn declare(
     let Some((name, need_level, end, script)) = script_of(&item) else {
         return InteractionResult::Consume;
     };
-    let power = power * cardfolk::bonus(host, player.entity_id as u32, &item);
+    let me = player.entity_id as u32;
+    let power = power * cardfolk::bonus(host, me, &item) * wriggle::power(me);
+    let need_level = if need_level > 0 { ((need_level as f32 * wriggle::price(me)).ceil() as i32).max(1) } else { need_level };
     let Ok(mut server) = SERVER.lock() else {
         return InteractionResult::Consume;
     };

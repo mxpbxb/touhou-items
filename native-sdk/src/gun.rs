@@ -59,7 +59,7 @@ pub fn pay(host: &mut dyn ServerHost, p: &Caster, levels: f32) -> bool {
     if p.free {
         return true;
     }
-    let owed = OWED.lock().ok().and_then(|o| o.get(&p.uuid).copied()).unwrap_or(0.0) + levels;
+    let owed = OWED.lock().ok().and_then(|o| o.get(&p.uuid).copied()).unwrap_or(0.0) + levels * crate::wriggle::price(p.entity_id as u32);
     if owed < tenth_buys() {
         OWED.lock().ok().map(|mut o| o.insert(p.uuid, owed));
         return true;
