@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use mod_api::{Hand, ItemPlace, ServerHost, Text};
+use mod_api::{Hand, HostTransaction as _, ItemPlace, ServerHost, Text};
 
 use crate::items::{color, sound};
 use crate::pattern::Fire;
@@ -37,7 +37,28 @@ const STEAL_HUNGER: i32 = 16;
 /// A level of experience, or two of VEXP first.
 const PURIFY_TENTHS: u32 = 20;
 const PURIFY_LEVELS: f32 = 1.0;
-const DAMAGE: f32 = 4.0;
+const PURIFY_HUNGER: i32 = 8;
+const DAMAGE: f32 = 10.0;
+/// She holds this much at the most.
+const MOST: u32 = 200;
+/// At most this many shots go out: what is over makes each hit harder, up to [`DAMAGE_MOST`].
+const SHOTS_MOST: u32 = 120;
+const DAMAGE_MOST: f32 = 25.0;
+/// So many of Arcadian Dream's bullets are worth one shot: it fires them by the hundred.
+const ARCADIAN: u32 = 3;
+/// What a full store adds to all her danmaku while she holds it.
+const HELD_BONUS: f32 = 0.5;
+/// A hit while she steals costs her this share of what she holds, this many at least; the hits of
+/// half a second count as one.
+const LOSS: u32 = 4;
+const LOSS_LEAST: u32 = 5;
+const LOSS_REST: u64 = 10;
+/// Her own spell card (`cards::Card::MurderousLilies`): its uses, and the experience points each is
+/// worth. What she picks up goes into it first, as Mending's does.
+pub const CARD: &str = "lunatic:junko_spell_card";
+pub const CARD_USES: u32 = 8;
+pub const CARD_POINTS: u32 = 20;
+pub const CARD_HUNGER: i32 = 8;
 /// How much harder her danmaku strikes, fully charged.
 pub const CHARGE_BONUS: f32 = 0.15;
 /// And her spell cards.
@@ -57,9 +78,9 @@ struct Power {
 
 fn power(awake: bool) -> Power {
     if awake {
-        Power { radius: 4.0, most: 60, gather: 40, more: 1.0 }
+        Power { radius: 4.0, most: MOST, gather: 40, more: 1.0 }
     } else {
-        Power { radius: 3.0, most: 40, gather: 60, more: 0.5 }
+        Power { radius: 3.0, most: MOST, gather: 60, more: 0.5 }
     }
 }
 
@@ -74,6 +95,9 @@ struct Her {
     until: u64,
     ready: u64,
     stored: u32,
+    /// Arcadian bullets taken that don't make a whole one yet.
+    crumbs: u32,
+    struck: u64,
     told: u32,
     gathering: Option<u32>,
     sneaking: bool,
@@ -135,24 +159,31 @@ pub fn steal(shots: &mut [Shot], dimension: &str) {
 static BULLETS: LazyLock<Mutex<HashMap<(u32, u32), V3>>> = LazyLock::new(Default::default);
 
 /// Takes up to `room` of them that went past `h`: how many.
-fn take_bullets(host: &mut dyn ServerHost, h: &Her, room: u32) -> u32 {
+fn take_bullets(host: &mut dyn ServerHost, h: &Her, room: u32) -> (u32, u32) {
     // As far as a fast one goes in a tick, past her reach.
     let near = crate::foreign::near(host, &h.dimension, h.now, h.radius + 5.0, h.me);
-    let Ok(mut known) = BULLETS.lock() else { return 0 };
+    let Ok(mut known) = BULLETS.lock() else { return (0, h.crumbs) };
     let old: HashMap<u32, V3> = known.iter().filter(|(k, _)| k.0 == h.me).map(|(k, v)| (k.1, *v)).collect();
     known.retain(|k, _| k.0 != h.me);
-    let mut took = 0;
+    let (mut took, mut crumbs) = (0, h.crumbs);
     for b in near {
         let (e, pos) = (b.entity, b.pos);
         // New to her: where its motion says it came from.
         let from = old.get(&e.id()).copied().unwrap_or(pos - b.motion);
         if took < room && passes(h.was, h.now, from, pos, h.radius) && e.remove(host, mod_api::RemovalReason::Discarded) {
-            took += 1;
+            if b.arcadian {
+                crumbs += 1;
+                if crumbs >= ARCADIAN {
+                    (took, crumbs) = (took + 1, 0);
+                }
+            } else {
+                took += 1;
+            }
         } else {
             known.insert((h.me, e.id()), pos);
         }
     }
-    took
+    (took, crumbs)
 }
 
 /// The shape what she stored comes out in.
@@ -167,10 +198,10 @@ enum Shape {
 
 fn shape_of(stored: u32) -> Shape {
     match stored {
-        0..=7 => Shape::Spear,
-        8..=15 => Shape::Fan,
-        16..=27 => Shape::Rings,
-        28..=43 => Shape::Star,
+        0..=11 => Shape::Spear,
+        12..=29 => Shape::Fan,
+        30..=69 => Shape::Rings,
+        70..=129 => Shape::Star,
         _ => Shape::Lotus,
     }
 }
@@ -241,6 +272,60 @@ fn purify(f: &mut Fire<'_>, shape: Shape, n: u32, from: V3, look: V3, damage: f3
     }
 }
 
+/// How many shots `n` make, and what each does.
+fn packed(n: u32) -> (u32, f32) {
+    let shots = n.min(SHOTS_MOST);
+    (shots, (DAMAGE * n as f32 / shots.max(1) as f32).min(DAMAGE_MOST))
+}
+
+/// What the danmaku she holds makes of all else `owner` fires.
+fn held(stored: u32) -> f32 {
+    1.0 + HELD_BONUS * (stored as f32 / MOST as f32).min(1.0)
+}
+
+pub fn holding(owner: u32) -> f32 {
+    HERS.lock().map_or(1.0, |h| h.values().find(|h| h.me == owner).map_or(1.0, |h| held(h.stored)))
+}
+
+/// What a hit takes from `stored`.
+fn loss(stored: u32) -> u32 {
+    (stored / LOSS).max(LOSS_LEAST).min(stored)
+}
+
+static STRUCK: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Something hurt `entity`.
+pub fn struck(entity: u32) {
+    if HERS.lock().is_ok_and(|h| h.values().any(|h| h.me == entity))
+        && let Ok(mut s) = STRUCK.lock()
+        && !s.contains(&entity)
+    {
+        s.push(entity);
+    }
+}
+
+/// How many casts are left in her card, worn by `damage`.
+pub fn uses(damage: u32) -> u32 {
+    (CARD_USES * CARD_POINTS).saturating_sub(damage) / CARD_POINTS
+}
+
+/// Puts `points` of experience into her worn cards, and says how many are left over.
+pub fn recharge(host: &mut dyn ServerHost, player: u128, mut points: i32) -> i32 {
+    for slot in 0..41 {
+        if points <= 0 {
+            break;
+        }
+        let place = ItemPlace::PlayerSlot { player, slot };
+        let Some(stack) = place.stack(host).filter(|s| s.item().id(host) == CARD && s.damage() > 0) else { continue };
+        let takes = stack.damage().min(points as u32);
+        let done = host.transaction(|host, tx| place.edit(host, tx, |s| s.set_damage(stack.damage() - takes)).then_some(()).ok_or(()));
+        if done.is_ok() {
+            points -= takes as i32;
+        }
+    }
+    points
+}
+
 fn bar(host: &mut dyn ServerHost, p: &Caster, text: String) {
     host.action_bar(p.uuid, Text::literal(text));
 }
@@ -295,6 +380,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     let online = |id: &u128| casters.iter().any(|p| p.uuid == *id);
     HERS.lock().ok().map(|mut h| h.retain(|id, _| online(id)));
     CARDS.lock().ok().map(|mut c| c.retain(|id, _| online(id)));
+    let hurt = STRUCK.lock().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default();
     for p in &casters {
         card(host, p);
         let me = p.entity_id as u32;
@@ -333,9 +419,20 @@ pub fn tick(host: &mut dyn ServerHost) {
         h.dimension.clone_from(&p.dimension);
         (h.radius, h.most) = (with.radius, with.most);
         if h.until > now && !far {
-            stolen += take_bullets(host, &h, with.most.saturating_sub(h.stored + stolen));
+            let (took, crumbs) = take_bullets(host, &h, with.most.saturating_sub(h.stored + stolen));
+            stolen += took;
+            h.crumbs = crumbs;
         }
         h.stored = (h.stored + stolen).min(with.most.max(h.stored));
+        // Running into what she would steal costs her some of it.
+        if hurt.contains(&me) && h.until > now && h.stored > 0 && now >= h.struck + LOSS_REST {
+            let lost = loss(h.stored);
+            h.stored -= lost;
+            h.told = h.stored;
+            h.struck = now;
+            sound(host, p, "minecraft:block.glass.break", 0.8);
+            bar(host, p, format!("Hit! {lost} danmaku lost, {} held", h.stored));
+        }
         if p.health <= 0.0 {
             h.until = 0;
             h.gathering = None;
@@ -358,6 +455,9 @@ pub fn tick(host: &mut dyn ServerHost) {
             } else if !pay_levels(host, p, PURIFY_TENTHS, PURIFY_LEVELS) {
                 bar(host, p, "Needs experience or VEXP".to_owned());
             } else {
+                if p.game_mode != 1 {
+                    hunger(host, p, PURIFY_HUNGER);
+                }
                 h.gathering = Some(0);
                 sound(host, p, "minecraft:block.beacon.activate", 1.6);
             }
@@ -368,8 +468,8 @@ pub fn tick(host: &mut dyn ServerHost) {
             // Sneaking lets it go early.
             if share >= 1.0 || (p.sneaking && !h.sneaking) {
                 let shape = shape_of(h.stored);
-                let n = count(h.stored, share, with.more);
-                let damage = DAMAGE * (1.0 + CHARGE_BONUS * share) * pe_boost(host, me);
+                let (n, each) = packed(count(h.stored, share, with.more));
+                let damage = each * (1.0 + CHARGE_BONUS * share) * pe_boost(host, me);
                 let look = angle(p.yaw, p.pitch);
                 let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0) + look * 0.8;
                 crate::fire_now(&p.dimension, me, |f| purify(f, shape, n, from, look, damage));
@@ -386,7 +486,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             if h.stored != h.told {
                 sound(host, p, "minecraft:block.amethyst_block.chime", 1.4);
             }
-            if h.stored != h.told || (h.until - now) % 20 == 0 {
+            if h.stored != h.told || ((h.until - now) % 20 == 0 && now >= h.struck + 30) {
                 h.told = h.stored;
                 let left = (h.until - now).div_ceil(20);
                 bar(host, p, format!("Stealing danmaku: {} of {} held, {left}s", h.stored, with.most));
@@ -442,9 +542,9 @@ mod tests {
 
     #[test]
     fn more_stored_is_another_shape_and_every_shot_goes_out() {
-        let shapes = [1, 8, 16, 28, 44].map(shape_of);
+        let shapes = [1, 12, 30, 70, 130].map(shape_of);
         assert_eq!(shapes, [Shape::Spear, Shape::Fan, Shape::Rings, Shape::Star, Shape::Lotus]);
-        for (stored, shape) in [(1, Shape::Spear), (8, Shape::Fan), (16, Shape::Rings), (28, Shape::Star), (60, Shape::Lotus)] {
+        for (stored, shape) in [(1, Shape::Spear), (12, Shape::Fan), (30, Shape::Rings), (70, Shape::Star), (120, Shape::Lotus)] {
             for look in [angle(30.0, 10.0), v3(0.0, -1.0, 0.0)] {
                 let (mut out, mut rng) = (Vec::new(), Rng::new(3));
                 purify(&mut Fire { out: &mut out, rng: &mut rng }, shape, stored, V3::ZERO, look, 4.0);
@@ -455,6 +555,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_full_store_hits_harder_and_never_floods() {
+        assert_eq!(packed(12), (12, 10.0));
+        assert_eq!(packed(240), (120, 20.0));
+        assert_eq!(packed(400), (120, 25.0));
+        assert_eq!((held(0), held(100), held(200)), (1.0, 1.25, 1.5));
+    }
+
+    #[test]
+    fn a_hit_takes_a_quarter() {
+        assert_eq!((loss(200), loss(12), loss(3)), (50, 5, 3));
+    }
+
+    #[test]
+    fn her_card_holds_eight() {
+        assert_eq!((uses(0), uses(20), uses(141), uses(160)), (8, 7, 0, 0));
     }
 
     #[test]

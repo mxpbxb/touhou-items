@@ -1,7 +1,8 @@
 //! Murasa's Anchor (after Suika's gourd flail, but heavier): the attack key throws it, out to the
 //! end of its chain, and calls it back. It bites into whatever block it meets. Use pulls her to it,
 //! faster in water and faster still when it holds a wall or a ceiling. It hits harder in water, and
-//! slows whoever carries it in hand (`items::carried`).
+//! slows whoever carries it in hand (`items::carried`). Held or thrown, its weight steadies her:
+//! she takes a little less harm, and no blow moves her.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -74,8 +75,15 @@ struct Anchor {
     pull: Option<Pull>,
 }
 
+/// What she takes of a hit with the anchor out.
+const STEADY: f32 = 0.95;
+const KNOCKBACK: &str = "minecraft:knockback_resistance";
+const KNOCKBACK_ID: &str = "thkaguyamod:murasa_anchor";
+
 #[derive(Default)]
 struct State {
+    /// Entities with the anchor in hand or thrown.
+    steady: HashSet<u32>,
     now: u64,
     hauled: HashSet<u128>,
     out: HashMap<u128, Anchor>,
@@ -338,6 +346,36 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
         }
     }
     mark(host);
+    steady(host, now);
+}
+
+/// Every few ticks: who has the anchor out, and nothing knocks them back.
+fn steady(host: &mut dyn ServerHost, now: u64) {
+    if now % 4 != 0 {
+        return;
+    }
+    let mut on = HashSet::new();
+    for p in host.casters() {
+        if p.health > 0.0 && (STATE.lock().is_ok_and(|s| s.out.contains_key(&p.uuid)) || holds(host, &p)) {
+            on.insert(p.entity_id as u32);
+        }
+    }
+    let was = STATE.lock().map(|mut s| std::mem::replace(&mut s.steady, on.clone())).unwrap_or_default();
+    let Some(id) = mod_api::Identifier::parse_namespaced(KNOCKBACK_ID) else { return };
+    for e in on.symmetric_difference(&was) {
+        let Some(living) = host.entity(*e).and_then(|e| host.living(e)) else { continue };
+        if on.contains(e) {
+            let m = mod_api::AttributeModifier::new(id.clone(), 1.0, mod_api::AttributeOperation::AddValue);
+            let _ = living.replace_attribute_modifier(host, KNOCKBACK, m, mod_api::ModifierLifetime::Transient);
+        } else {
+            let _ = living.remove_attribute_modifier(host, KNOCKBACK, &id);
+        }
+    }
+}
+
+/// What `entity` takes of `amount`.
+pub fn braced(entity: u32, amount: f32) -> f32 {
+    if STATE.lock().is_ok_and(|s| s.steady.contains(&entity)) { amount * STEADY } else { amount }
 }
 
 /// Tags those being pulled, and clears it from those no longer. Once a second it also clears one a
@@ -402,6 +440,14 @@ mod tests {
         let ticks = CHAIN / SPEED;
         assert!(SPEED < BACK && ticks > 20.0);
         assert!(0.5 * SINK * ticks * ticks < 0.5);
+    }
+
+    #[test]
+    fn the_anchor_takes_a_twentieth_off() {
+        STATE.lock().unwrap().steady.insert(900_001);
+        assert!((braced(900_001, 20.0) - 19.0).abs() < 1e-4);
+        assert_eq!(braced(900_002, 20.0), 20.0);
+        STATE.lock().unwrap().steady.remove(&900_001);
     }
 
     #[test]

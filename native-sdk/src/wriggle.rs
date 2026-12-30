@@ -53,6 +53,7 @@ const GATHER_LEVELS: f32 = 0.5;
 const GATHER_HUNGER: i32 = 8;
 const GATHER_REST: u64 = 2 * 20;
 const FIRE_TENTHS: u32 = 5;
+const FIRE_HUNGER: i32 = 4;
 const FIRE_LEVELS: f32 = 0.25;
 const FIRE_REST: u64 = 20;
 const VOLLEY: usize = 8;
@@ -533,6 +534,9 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     if !pay_levels(host, p, FIRE_TENTHS, FIRE_LEVELS) {
         host.action_bar(p.uuid, Text::literal("Needs experience or VEXP"));
         return;
+    }
+    if p.game_mode != 1 {
+        hunger(host, p, FIRE_HUNGER);
     }
     let me = p.entity_id as u32;
     let boost = pe_boost(host, me);

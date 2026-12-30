@@ -106,6 +106,7 @@ const CARDS: &[(&str, &str)] = &[
     ("hikouchuu_nest", "yakumo_yukari"),
     ("houka_kenran", "hong_meiling"),
     ("icicle_fall", "cirno"),
+    ("junko_spell_card", "junko"),
     ("kachoufuugetu", "kazami_yuuka"),
     ("kappa_pororoca", "kawashiro_nitori"),
     ("kasho_no_eimin", "saigyouji_yuyuko"),

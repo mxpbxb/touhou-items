@@ -123,7 +123,7 @@ struct Cast {
 static CARD_POWER: LazyLock<Mutex<HashMap<u32, f32>>> = LazyLock::new(Default::default);
 
 fn card_power(s: &Shot) -> f32 {
-    let bloom = yuyuko::bloom(s.owner);
+    let bloom = yuyuko::bloom(s.owner) * junko::holding(s.owner);
     if !s.card {
         return bloom;
     }
@@ -1248,6 +1248,11 @@ pub(crate) fn declare(
         return InteractionResult::Consume;
     }
     let creative = player.free || player.game_mode == 1;
+    let hers = item == junko::CARD;
+    if hers && !creative && junko::uses(stack.damage()) == 0 {
+        host.action_bar(player.uuid, Text::literal("Her card is spent: experience you pick up fills it again"));
+        return InteractionResult::Consume;
+    }
     // With nothing in sight it fires all the same, where its user looks.
     let (target, target_point) = match find_target(host, player) {
         Some((t, at)) => (Some(t), at),
@@ -1312,6 +1317,14 @@ pub(crate) fn declare(
             1.0,
             1.0,
         );
+    }
+    if hers && !creative {
+        seiga::hunger(host, player, junko::CARD_HUNGER);
+        let place = ItemPlace::PlayerHand { player: player.uuid, hand };
+        let _ = host.transaction(|host, tx| {
+            let same = place.stack(host).is_some_and(|s| s.item().id(host) == junko::CARD);
+            (same && place.edit(host, tx, |s| s.set_damage(stack.damage() + junko::CARD_POINTS))).then_some(()).ok_or(())
+        });
     }
     if limited.is_some() && !creative {
         wear(host, player, hand, stack);
@@ -1440,6 +1453,10 @@ impl ItemPart for TouhouItem {
             iku::RIBBON => &["Attack: lash out; its end stings most, and the third lash hardest", "Use: wind that bursts where it lands and throws enemies up, and a gust that lifts you"],
             ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes; use again and it bursts at once", "Sneak and use: it flies straight where you look", "They keep after what you last looked at, and find a way round walls"],
             murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
+            junko::CARD => {
+                event.lines.push((Text::literal(format!("Charges: {} of {}", junko::uses(event.stack.damage()), junko::CARD_USES)), 0xFFC8_C8D4));
+                &["Use: lilies of danmaku that go for what you look at", "Experience you pick up recharges it, 20 points a charge", "Junko can hold it to charge it further"]
+            }
             yuyuko::FAN => {
                 event.lines.push((Text::literal(format!("Petals: {} of {}", yuyuko::petals(event.stack), yuyuko::HOLDS)), 0xFFFF_9EC8));
                 &["Sneak and use: charge it with VEXP or levels", "Far stronger near Yuyuko's cherry tree"]
@@ -1832,6 +1849,14 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    /// Experience goes into Junko's card before it goes to her, as it does with Mending.
+    fn player_xp_change(&self, host: &mut dyn ServerHost, event: &mut mod_api::PlayerXpChangeEvent<'_>) -> Flow {
+        if event.amount > 0 {
+            event.amount = junko::recharge(host, event.player, event.amount);
+        }
+        Flow::Continue
+    }
+
     /// The Mochi Hammer's combo (`combo`): its first hit leaves no invulnerability, so a second
     /// lands while the mob is in the air; any other hammer hit within the first's 10 ticks is held off.
     fn living_incoming_damage(&self, _: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
@@ -1856,12 +1881,24 @@ impl Hooks for Mod {
         meiling::punched(event);
         let amount = event.container.new_damage();
         let amount = seija::harm(event.entity as u32, event.source.damage_type, amount);
+        let amount = murasa::braced(event.entity as u32, amount);
+        // Danmaku of other mods that Junko fires, as `card_power` does for ours.
+        let causing = event.source.causing;
+        let fired = causing != 0 && event.source.direct != causing && event.source.direct != 0;
+        let amount = if fired && !matches!(event.source.damage_type.as_ref(), "minecraft:thrown" | "minecraft:arrow" | "minecraft:trident" | "minecraft:indirect_magic") {
+            amount * junko::holding(causing as u32)
+        } else {
+            amount
+        };
         // Wriggle's bugs stop what they can of it.
         let left = wriggle::guarded(event.entity as u32, event.source.causing, event.source.damage_type, amount);
         if left <= 0.0 && amount > 0.0 {
             return Flow::Cancel;
         }
         event.container.set_new_damage(left);
+        if left > 0.0 && causing != 0 && causing != event.entity {
+            junko::struck(event.entity as u32);
+        }
         wriggle::struck(event.source.causing, event.entity as u32, left);
         Flow::Continue
     }

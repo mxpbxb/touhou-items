@@ -8,6 +8,8 @@ use crate::vec::V3;
 pub struct Bullet {
     pub entity: EntityRef,
     pub owner: Option<u32>,
+    /// One of Arcadian Dream's.
+    pub arcadian: bool,
     pub pos: V3,
     /// Where it goes in a tick.
     pub motion: V3,
@@ -29,13 +31,14 @@ pub fn near(host: &dyn ServerHost, dimension: &str, at: V3, reach: f64, me: u32)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|entity| {
-            if !is(&entity.kind(host)?.id(host)) {
+            let kind = entity.kind(host)?.id(host);
+            if !is(&kind) {
                 return None;
             }
             let owner = host.projectile(entity)?.owner(host).map(|o| o.id());
             let pos = V3::from_array(entity.position(host)?);
             let motion = entity.velocity(host).map_or(V3::ZERO, V3::from_array);
-            (owner != Some(me)).then_some(Bullet { entity, owner, pos, motion })
+            (owner != Some(me)).then(|| Bullet { entity, owner, arcadian: kind.starts_with("arcadiandream:"), pos, motion })
         })
         .collect()
 }
