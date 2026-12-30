@@ -259,6 +259,17 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
     }
 }
 
+/// How strong `player`'s are now, for her spell screen; nothing for who has none.
+pub fn about(player: u128) -> String {
+    let Ok(s) = STATE.lock() else { return String::new() };
+    let Some(h) = s.by.get(&player) else { return String::new() };
+    if !h.circling {
+        return "Orbs: none with you now".to_owned();
+    }
+    let p = h.power;
+    format!("{ORBS} orbs, level {p} of {MOST}\nEach does {:.1} damage sent by the rod, {:.1} by the spell", harm(true, p), harm(false, p))
+}
+
 pub fn forget() {
     if let Ok(mut s) = STATE.lock() {
         s.by.clear();

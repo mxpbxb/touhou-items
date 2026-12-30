@@ -55,6 +55,7 @@ mod cardfolk;
 mod yoshika;
 mod bug_models;
 mod bugs;
+mod company;
 mod wriggle;
 mod chen;
 pub mod dive;
@@ -1954,6 +1955,7 @@ impl Hooks for Mod {
             ran::tick(host);
             scan::tick(host);
             orbs::tick(host, &mut drawn);
+            company::tick(host);
             nitori::tick(host);
             spark::tick(host);
             dive::tick(host);
@@ -2060,6 +2062,7 @@ impl Hooks for Mod {
         ran::forget();
         scan::forget();
         orbs::forget();
+        company::forget();
         spark::forget();
         dive::forget();
         suwako::forget();

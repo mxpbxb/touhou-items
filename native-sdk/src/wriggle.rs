@@ -51,11 +51,17 @@ pub const CALLED: usize = 3;
 const CALLED_AWAKE: usize = 3;
 const CALLED_PE: usize = 1;
 
-/// How often they stop a hit, with a moth or grub among them and without, and the ticks until they
+/// How often they weaken a hit, with a moth or grub among them and without, and the ticks until they
 /// may again.
 const GUARDS_STOP: f32 = 0.5;
 const STOPS: f32 = 0.30;
 const STOP_REST: u64 = 10;
+/// A hit under this is left to the weakest that guard; harder, and the strongest goes.
+const LIGHT: f32 = 6.0;
+/// How hard they throw back who hit her, from how near, and how long that one is slowed.
+const SHOVE: f64 = 0.9;
+const SHOVES: f64 = 6.0;
+const SLOWED: i32 = 2 * 20;
 /// A hit of hers has to do more than this for them to join in: not a fist's.
 pub const HARD: f32 = 3.0;
 const STING_REST: u64 = 30;
@@ -82,6 +88,8 @@ const MOST_EXTRA: usize = 8;
 /// One in so many that come is a dragonfly, and the most she can have.
 const DRAGONFLY_IN: u32 = 8;
 const DRAGONFLIES: usize = 3;
+/// Hungry and with none about her, a dragonfly comes, this long after the last that did.
+const HUNTER_COMES: u64 = 60 * 20;
 /// How often one catches something, one in how many of those is a fly, and the most kept at a time.
 const CATCHES: u64 = 10 * 20;
 const FLY_IN: u32 = 4;
@@ -204,19 +212,19 @@ fn takes_over(done: u8, before: u8, now: u8) -> u8 {
     (u16::from(done) * u16::from(now) / u16::from(before.max(1))) as u8
 }
 
-/// How much of a hit one stops; those that sting stop none.
+/// The part of a hit one takes off, never all of it; those that sting take nothing.
 fn stops(kind: u8) -> f32 {
     use bugs::*;
     match kind {
-        GAMMAROACH => 25.0,
-        CAVE_CENTIPEDE => 12.0,
-        ATLAS_MOTH => 8.0,
-        BRIMSTONE_MOTH => 7.0,
-        GRUB | LATTICED_HEATH => 6.0,
-        CATERPILLAR => 5.0,
+        GAMMAROACH => 0.75,
+        CAVE_CENTIPEDE => 0.6,
+        ATLAS_MOTH => 0.5,
+        BRIMSTONE_MOTH => 0.45,
+        GRUB | LATTICED_HEATH => 0.4,
+        CATERPILLAR => 0.35,
         FLY => 0.0,
         _ if matches!(job(kind), Job::Sting | Job::Hunt | Job::Bleed | Job::Scavenge) => 0.0,
-        _ => 2.0,
+        _ => 0.15,
     }
 }
 
@@ -226,6 +234,8 @@ enum Venom {
     Effect(&'static str, u8, i32),
     Burns(i32),
     Freezes(i32),
+    /// Thrown back from who it hit.
+    Shoved(u32),
 }
 
 fn venom(kind: u8) -> &'static [Venom] {
@@ -329,6 +339,8 @@ struct Bugs {
     done: Vec<u8>,
     /// Since when each has had nothing to do; none, until it is next looked at.
     busy: Vec<u64>,
+    /// When the next dragonfly may come because she is hungry.
+    hunter_at: u64,
 }
 
 struct State {
@@ -478,6 +490,15 @@ impl Bugs {
         self.kinds.push(bug);
     }
 
+    /// She is hungry: a dragonfly comes to feed her, where they live and with none here.
+    fn call_hunter(&mut self, now: u64, rng: &mut Rng) {
+        let has = self.kinds.iter().any(|k| job(*k) == Job::Hunt);
+        if self.hunts && !has && now >= self.hunter_at && self.kinds.len() < MOST {
+            self.kinds.push(pick(rng, &[bugs::DRAGONFLY], Job::Hunt));
+            self.hunter_at = now + HUNTER_COMES;
+        }
+    }
+
     /// Her dragonflies catch something when it is time, each as often as the others.
     fn hunt(&mut self, now: u64, rng: &mut Rng) {
         // A robber fly hunts as two, and brings beetles, and more flies.
@@ -514,7 +535,8 @@ impl Bugs {
     /// Whether there is a place for one more they catch.
     fn has_room(&self) -> bool {
         let catches = self.kinds.iter().filter(|k| caught(**k)).count();
-        let most = if self.kinds.len() - catches > COMPANY { MOST } else { UNCALLED };
+        let hunters = self.kinds.iter().filter(|k| job(**k) == Job::Hunt).count();
+        let most = if self.kinds.len() - catches - hunters > COMPANY { MOST } else { UNCALLED };
         self.kinds.len() < most && catches < LARDER
     }
 
@@ -617,18 +639,14 @@ impl Bugs {
     }
 }
 
-/// Which of `kinds` stop a hit of `amount`, three at the most, and what is left of it: the least of
-/// them that stops it all, else the best there is.
-pub fn stop(amount: f32, kinds: &[u8]) -> (Vec<usize>, f32) {
-    let (mut gone, mut left) = (Vec::new(), amount);
-    while left > 0.0 && gone.len() < 3 {
-        let free = || (0..kinds.len()).filter(|i| stops(kinds[*i]) > 0.0 && !gone.contains(i));
-        let by = |a: &usize, b: &usize| stops(kinds[*a]).total_cmp(&stops(kinds[*b]));
-        let Some(i) = free().filter(|i| stops(kinds[*i]) >= left).min_by(by).or_else(|| free().max_by(by)) else { break };
-        left = (left - stops(kinds[i])).max(0.0);
-        gone.push(i);
-    }
-    (gone, left)
+/// Which one takes the hit, and what is left of it: one that guards before one that shoots, and the
+/// strongest of them, or the weakest for a light hit.
+pub fn stop(amount: f32, kinds: &[u8]) -> (Option<usize>, f32) {
+    let guards = kinds.iter().any(|k| job(*k) == Job::Guard);
+    let all = (0..kinds.len()).filter(|i| stops(kinds[*i]) > 0.0 && (!guards || job(kinds[*i]) == Job::Guard));
+    let by = |a: &usize, b: &usize| stops(kinds[*a]).total_cmp(&stops(kinds[*b]));
+    let one = if amount < LIGHT { all.min_by(by) } else { all.max_by(by) };
+    (one, one.map_or(amount, |i| amount * (1.0 - stops(kinds[i]))))
 }
 
 /// A hit of `amount` on `victim`: what is left of it once her bugs have had a say.
@@ -648,11 +666,12 @@ pub fn guarded(victim: u32, causing: i32, kind: &str, amount: f32) -> f32 {
     if s.rng.float() >= often {
         return amount;
     }
-    let (mut gone, left) = stop(amount, &b.kinds);
-    gone.sort_unstable();
-    let mut bitten = Vec::new();
-    for i in gone.into_iter().rev() {
-        bitten.extend(bites(b.spend(i)).iter().map(|v| (causing as u32, *v)));
+    let (Some(i), left) = stop(amount, &b.kinds) else { return amount };
+    let kind = b.spend(i);
+    let mut bitten: Vec<(u32, Venom)> = bites(kind).iter().map(|v| (causing as u32, *v)).collect();
+    if job(kind) == Job::Guard {
+        bitten.push((causing as u32, Venom::Shoved(victim)));
+        bitten.push((causing as u32, Venom::Effect("minecraft:slowness", 1, SLOWED)));
     }
     b.next = b.next.max(s.now + COMES);
     s.stings.extend(bitten);
@@ -916,6 +935,15 @@ fn sting(host: &mut dyn ServerHost, victim: u32, venom: Venom) {
                 let _ = e.set_remaining_fire_ticks(host, ticks);
             }
         }
+        Venom::Shoved(her) => {
+            let (Some(at), Some(from)) = (e.position(host), host.entity(her).and_then(|h| h.position(host))) else { return };
+            let away = V3::from_array(at) - V3::from_array(from);
+            let flat = v3(away.x, 0.0, away.z);
+            if away.length() < SHOVES && flat.length() > 0.01 {
+                let push = flat * (SHOVE / flat.length());
+                let _ = e.set_velocity(host, [push.x, 0.35, push.z]);
+            }
+        }
         // Frozen through from 140 on, and it thaws two a tick.
         Venom::Freezes(ticks) => {
             let _ = e.set_ticks_frozen(host, 140 + 2 * ticks);
@@ -1105,6 +1133,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 grip: Vec::new(),
                 done: Vec::new(),
                 busy: Vec::new(),
+                hunter_at: 0,
             });
             // Turned off: those about her go home.
             if b.comes && !comes {
@@ -1143,6 +1172,9 @@ pub fn tick(host: &mut dyn ServerHost) {
                 s.meals.push((p.uuid, meal));
             } else if hungry && let Some(meal) = b.feed(now) {
                 s.meals.push((p.uuid, meal));
+            }
+            if comes && missing {
+                b.call_hunter(now, &mut s.rng);
             }
             if !comes || b.kinds.iter().filter(|k| !caught(**k)).count() >= COMPANY {
                 b.next = now + COMES;
@@ -1183,6 +1215,7 @@ pub fn tick(host: &mut dyn ServerHost) {
         }
         if let Some(p) = casters.iter().find(|p| p.uuid == id) {
             sound(host, p, "minecraft:entity.frog.eat", 1.4);
+            host.action_bar(p.uuid, Text::literal("Your bugs fed you: +1 hunger"));
         }
     }
     let (stings, stopped, swarms) = {
@@ -1232,6 +1265,84 @@ fn tell(host: &mut dyn ServerHost, casters: &[Caster], swarms: &[(String, Swarm)
     }
 }
 
+fn name(kind: u8) -> &'static str {
+    match kind {
+        0 => "Firefly",
+        1 => "Honey Bee",
+        2 => "Caterpillar",
+        3 => "Grub",
+        4 => "Monarch",
+        5 => "Blue Morpho",
+        6 => "Cabbage White",
+        7 => "Emerald Peacock",
+        10 => "Postman",
+        11 => "Citrus Swallow",
+        12 => "Speckled Wood",
+        13 => "Gozora Azure",
+        14 => "Atlas Moth",
+        15 => "Brimstone Moth",
+        16 => "Cicada",
+        17 => "Fire Beetle",
+        18 => "Tropical Bee",
+        19 => "Icy Bee",
+        20 => "Sinister Bee",
+        21 => "End Bee",
+        22 => "Icy Beetle",
+        23 => "Fly",
+        24 => "Tarantula Hawk",
+        25 => "Nether Tarantula Hawk",
+        26 => "Mosquito",
+        27 => "Dragonfly",
+        28 => "Glasswing",
+        29 => "Zebra Swallowtail",
+        30 => "Batesia",
+        32 => "Cave Centipede",
+        33 => "Gammaroach",
+        34 => "Latticed Heath",
+        35 => "Cockroach",
+        36 => "Leafcutter Ant",
+        37 => "Leafcutter Queen",
+        38 => "Golden Cockroach",
+        39 => "Robber Fly",
+        40 => "Ground Beetle",
+        41 => "Blood-Fed Mosquito",
+        _ => "Bug",
+    }
+}
+
+/// What `kinds` are and how many, by what they do: a line for each sort of work.
+fn listed(kinds: &[u8]) -> String {
+    let mut text = format!("{} of {MOST} bugs with you", kinds.len());
+    let works = [
+        (Job::Sting, "Stinging"),
+        (Job::Shoot, "Danmaku"),
+        (Job::Guard, "Guarding"),
+        (Job::Scavenge, "Scavenging"),
+        (Job::Hunt, "Hunting"),
+        (Job::Bleed, "Bleeding"),
+    ];
+    for (work, title) in works {
+        let mut each: Vec<(u8, usize)> = Vec::new();
+        for k in kinds.iter().filter(|k| job(**k) == work) {
+            match each.iter_mut().find(|e| e.0 == *k) {
+                Some(e) => e.1 += 1,
+                None => each.push((*k, 1)),
+            }
+        }
+        if !each.is_empty() {
+            each.sort_by_key(|e| e.0);
+            let each: Vec<String> = each.iter().map(|(k, n)| format!("{n} {}", name(*k))).collect();
+            text.push_str(&format!("\n{title}: {}", each.join(", ")));
+        }
+    }
+    text
+}
+
+/// The bugs about `player`, for her spell screen; nothing for who has none.
+pub fn about(player: u128) -> String {
+    STATE.lock().ok().and_then(|s| Some(listed(&s.by.get(&player)?.kinds))).unwrap_or_default()
+}
+
 pub fn forget() {
     if let Ok(mut s) = STATE.lock() {
         *s = State::new();
@@ -1247,12 +1358,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn moths_and_grubs_stop_the_most_and_stingers_nothing() {
+    fn no_hit_is_ever_taken_whole() {
         use bugs::*;
-        assert_eq!(stop(3.0, &[BEE, FIREFLY, ATLAS_MOTH, CATERPILLAR]), (vec![3], 0.0), "the least that will do");
-        assert_eq!(stop(30.0, &[ATLAS_MOTH, MONARCH, BRIMSTONE_MOTH, GRUB, BEE]), (vec![0, 2, 3], 9.0));
-        assert_eq!(stop(5.0, &[FIREFLY]), (vec![0], 3.0));
-        assert_eq!(stop(5.0, &[BEE, FIRE_BEETLE]), (vec![], 5.0));
+        let near = |got: (Option<usize>, f32), i, left: f32| assert!(got.0 == i && (got.1 - left).abs() < 0.001, "{got:?}");
+        near(stop(3.0, &[BEE, FIREFLY, ATLAS_MOTH, CATERPILLAR]), Some(3), 1.95);
+        near(stop(30.0, &[MONARCH, BRIMSTONE_MOTH, ATLAS_MOTH, GRUB, BEE]), Some(2), 15.0);
+        near(stop(5.0, &[FIREFLY]), Some(0), 4.25);
+        near(stop(5.0, &[BEE, FIRE_BEETLE]), None, 5.0);
+        near(stop(0.5, &[GAMMAROACH]), Some(0), 0.125);
+        assert!(ALL.iter().all(|k| stops(*k) <= 0.75));
     }
 
     #[test]
@@ -1314,7 +1428,7 @@ mod tests {
 
     #[test]
     fn one_lost_leaves_the_others_their_dives() {
-        let mut b = Bugs { me: 1, dimension: String::new(), comes: true, hunts: false, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], kinds: vec![1, 0, 1, 14], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![(0, 5, 9), (2, 5, 9)] };
+        let mut b = Bugs { me: 1, dimension: String::new(), comes: true, hunts: false, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], hunter_at: 0, kinds: vec![1, 0, 1, 14], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![(0, 5, 9), (2, 5, 9)] };
         assert_eq!(b.lose(1), 0);
         assert_eq!(b.dives, vec![(0, 5, 9), (1, 5, 9)]);
         b.lose(0);
@@ -1322,7 +1436,7 @@ mod tests {
     }
 
     fn swarm(me: u32, kinds: Vec<u8>) -> Bugs {
-        Bugs { me, dimension: String::new(), comes: true, hunts: true, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], kinds, natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] }
+        Bugs { me, dimension: String::new(), comes: true, hunts: true, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], hunter_at: 0, kinds, natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] }
     }
 
     #[test]
@@ -1338,7 +1452,7 @@ mod tests {
             b.hunt(now, &mut rng);
         }
         assert_eq!(b.kinds.len(), UNCALLED, "no more until she has called some");
-        b.kinds.extend([BEE; COMPANY]);
+        b.kinds.extend([BEE; COMPANY + 1]);
         for now in CATCHES * 20 + 1..=CATCHES * 40 {
             b.hunt(now, &mut rng);
         }
@@ -1358,7 +1472,7 @@ mod tests {
         let mut b = swarm(1, vec![MOSQUITO, BEE]);
         (1..9999).for_each(|now| b.hunt(now, &mut rng));
         assert!(b.feed(9999).is_none() && b.kinds.len() == 2);
-        assert_eq!(stop(9.0, &[DRAGONFLY, MOSQUITO, FLY]), (vec![], 9.0));
+        assert_eq!(stop(9.0, &[DRAGONFLY, MOSQUITO, FLY]), (None, 9.0));
     }
 
     #[test]
@@ -1381,6 +1495,35 @@ mod tests {
         }
         assert_eq!(b.kinds, [DRAGONFLY, MOSQUITO]);
         assert!(b.feed(4 * FEEDS).is_some() && b.kinds == [DRAGONFLY] && b.done == [1]);
+    }
+
+    #[test]
+    fn the_spell_screen_lists_them() {
+        use bugs::*;
+        assert_eq!(listed(&[MONARCH, BEE, MONARCH, DRAGONFLY]), "4 of 24 bugs with you\nStinging: 1 Honey Bee\nDanmaku: 2 Monarch\nHunting: 1 Dragonfly");
+        assert!(ALL.iter().all(|k| name(*k) != "Bug"));
+    }
+
+    #[test]
+    fn a_dragonfly_comes_to_feed_her() {
+        use bugs::*;
+        let mut rng = Rng::new(9);
+        let mut b = swarm(1, vec![BEE, MONARCH, GRUB]);
+        b.call_hunter(1, &mut rng);
+        b.call_hunter(2, &mut rng);
+        assert_eq!(b.kinds.iter().filter(|k| job(**k) == Job::Hunt).count(), 1);
+        // No place for a catch: it is given to her from its grip, three times, and then it leaves.
+        let mut fed = 0;
+        for now in 3..=HUNTER_COMES {
+            b.hunt(now, &mut rng);
+            fed += usize::from(b.hand(now).is_some());
+        }
+        assert!(fed >= 3 && b.kinds.iter().all(|k| job(*k) != Job::Hunt), "{fed}");
+        b.call_hunter(HUNTER_COMES + 1, &mut rng);
+        assert!(b.kinds.iter().any(|k| job(*k) == Job::Hunt));
+        let mut b = Bugs { hunts: false, ..swarm(1, vec![]) };
+        b.call_hunter(9, &mut rng);
+        assert!(b.kinds.is_empty(), "not where none live");
     }
 
     #[test]
@@ -1428,7 +1571,7 @@ mod tests {
             // The best of a job outlasts the rare ones, and they the rest.
             assert!(bugs::ALL.iter().filter(|o| job(**o) == of && **o != k).all(|o| lasts(*o) < lasts(k)));
         }
-        assert_eq!(stop(20.0, &[bugs::GRUB, bugs::GAMMAROACH]), (vec![1], 0.0));
+        assert_eq!(stop(20.0, &[bugs::GRUB, bugs::GAMMAROACH]), (Some(1), 5.0));
         assert!(rare(bugs::CAVE_CENTIPEDE) && !bites(bugs::CAVE_CENTIPEDE).is_empty());
     }
 
@@ -1576,7 +1719,7 @@ mod tests {
 
     #[test]
     fn they_join_a_hard_hit_of_hers_only() {
-        let bug = |me| Bugs { me, dimension: String::new(), comes: true, hunts: false, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], kinds: vec![1; 3], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] };
+        let bug = |me| Bugs { me, dimension: String::new(), comes: true, hunts: false, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], hunter_at: 0, kinds: vec![1; 3], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] };
         {
             let mut s = STATE.lock().unwrap();
             s.by.insert(5, bug(66_001));
