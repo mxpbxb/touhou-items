@@ -28,7 +28,7 @@ mod yuyuko;
 mod moved;
 mod way;
 mod wrench;
-mod sakuya;
+pub mod sakuya;
 mod foreign;
 mod junko;
 mod pearl;
