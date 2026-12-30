@@ -1308,8 +1308,9 @@ pub(crate) fn declare(
     }
     let creative = player.free || player.game_mode == 1;
     let hers = item == junko::CARD;
-    if hers && !creative && junko::uses(stack.damage()) == 0 {
-        host.action_bar(player.uuid, Text::literal("Her card is spent: experience you pick up fills it again"));
+    let spent = hers && !creative && junko::uses(stack.damage()) == 0;
+    if spent && !junko::refills(host, me) {
+        host.action_bar(player.uuid, Text::literal(format!("Her card is spent: {} PE in an awake heart gives a use back, or experience you pick up", junko::CARD_PE)));
         return InteractionResult::Consume;
     }
     // With nothing in sight it fires all the same, where its user looks.
@@ -1317,7 +1318,11 @@ pub(crate) fn declare(
         Some((t, at)) => (Some(t), at),
         None => (None, ahead(&actor(player))),
     };
-    let form = if creative { None } else { vexp::form_pay(host, player.uuid) };
+    if hers && !creative && !seiga::pay_levels(host, player, junko::CARD_TENTHS, junko::CARD_LEVELS) {
+        host.action_bar(player.uuid, Text::literal(format!("{name} needs {:.0} levels", junko::CARD_LEVELS)));
+        return InteractionResult::Consume;
+    }
+    let form = if creative || hers { None } else { vexp::form_pay(host, player.uuid) };
     if form == Some(false) {
         host.action_bar(
             player.uuid,
@@ -1379,9 +1384,13 @@ pub(crate) fn declare(
     }
     if hers && !creative {
         seiga::hunger(host, player, junko::CARD_HUNGER);
+        if spent && let Some(e) = host.entity(me) {
+            let _ = e.add_tag(host, &format!("gensokyo_flight.pe_cost.{}", junko::CARD_PE * 10));
+        }
         let place = ItemPlace::PlayerHand { player: player.uuid, hand };
+        // The use its heart gave back is the one this cast takes.
         let _ = host.transaction(|host, tx| {
-            let same = place.stack(host).is_some_and(|s| s.item().id(host) == junko::CARD);
+            let same = !spent && place.stack(host).is_some_and(|s| s.item().id(host) == junko::CARD);
             (same && place.edit(host, tx, |s| s.set_damage(stack.damage() + junko::CARD_POINTS))).then_some(()).ok_or(())
         });
     }
@@ -1514,7 +1523,7 @@ impl ItemPart for TouhouItem {
             murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
             junko::CARD => {
                 event.lines.push((Text::literal(format!("Charges: {} of {}", junko::uses(event.stack.damage()), junko::CARD_USES)), 0xFFC8_C8D4));
-                &["Use: lilies of danmaku that go for what you look at", "Experience you pick up recharges it, 20 points a charge", "Junko can hold it to charge it further"]
+                &["Use: lilies of danmaku that go for what you look at", "Costs 3 levels (VEXP first, at double) and 3 food points", "Experience you pick up recharges it, 20 points a charge; spent, an awake heart gives a use back for 20 PE", "Junko can hold it to charge it further"]
             }
             yuyuko::FAN => {
                 event.lines.push((Text::literal(format!("Petals: {} of {}", yuyuko::petals(event.stack), yuyuko::HOLDS)), 0xFFFF_9EC8));

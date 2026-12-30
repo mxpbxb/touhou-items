@@ -128,7 +128,7 @@ impl Card {
             Card::YasakaNoKamikaze => (18, "spell_card_yasaka_no_kamikaze", "Yasaka_no_Kamikaze", "Great Miracle \"Yasaka's Divine Wind\"", 3, 270),
             Card::EternalMeek => (24, "spell_card_eternal_meek", "EternalMeek", "Conjuring \"Eternal Meek\"", 2, 50),
             Card::HoukaKenran => (29, "spell_card_houka_kenran", "HoukaKenran", "Flower Sign \"Gorgeous Sweet Flower\"", 2, 170),
-            Card::MurderousLilies => (0, "junko_spell_card", "", "\"Murderous Lilies\"", 0, 100),
+            Card::MurderousLilies => (0, "junko_spell_card", "", "\"Murderous Lilies\"", 0, 50),
         };
         Info { number, item, icon, name, need_level, end }
     }

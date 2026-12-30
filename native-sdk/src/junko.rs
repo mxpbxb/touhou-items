@@ -58,7 +58,12 @@ const LOSS_REST: u64 = 10;
 pub const CARD: &str = "lunatic:junko_spell_card";
 pub const CARD_USES: u32 = 8;
 pub const CARD_POINTS: u32 = 20;
-pub const CARD_HUNGER: i32 = 8;
+/// Three food points, and three levels of experience, or twice that of VEXP first.
+pub const CARD_HUNGER: i32 = 24;
+pub const CARD_TENTHS: u32 = 60;
+pub const CARD_LEVELS: f32 = 3.0;
+/// With no uses left, an awake heart gives one back for this much PE as she casts it.
+pub const CARD_PE: i32 = 20;
 /// How much harder her danmaku strikes, fully charged.
 pub const CHARGE_BONUS: f32 = 0.15;
 /// And her spell cards.
@@ -307,6 +312,11 @@ pub fn struck(entity: u32) {
 /// How many casts are left in her card, worn by `damage`.
 pub fn uses(damage: u32) -> u32 {
     (CARD_USES * CARD_POINTS).saturating_sub(damage) / CARD_POINTS
+}
+
+/// Whether her heart can give her spent card a use back.
+pub fn refills(host: &dyn ServerHost, me: u32) -> bool {
+    crate::seiga::has_tag(host, me, AWAKE_TAG) && crate::tome::pe_now(host, me) >= CARD_PE
 }
 
 /// Puts `points` of experience into her worn cards, and says how many are left over.

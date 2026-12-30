@@ -84,6 +84,12 @@ pub fn on_hit(shot: u32, owner: u32, victim: u32, kind: &str, damage: f32) -> f3
     damage * ZOMBIE_TIMES
 }
 
+/// A level and the way to the next, less `levels`; none when that is more than there is.
+fn less(level: i32, progress: f32, levels: f32) -> Option<(i32, f32)> {
+    let left = level as f32 + progress - levels;
+    (left >= 0.0).then(|| (left.floor() as i32, left.fract()))
+}
+
 /// Pays `levels` of experience, or first `tenths` of VEXP; creative pays nothing.
 pub(crate) fn pay_levels(host: &mut dyn ServerHost, p: &Caster, tenths: u32, levels: f32) -> bool {
     let price = crate::wriggle::price(p.entity_id as u32);
@@ -92,6 +98,12 @@ pub(crate) fn pay_levels(host: &mut dyn ServerHost, p: &Caster, tenths: u32, lev
         return true;
     }
     let Some(player) = host.player(p.uuid) else { return false };
+    if levels >= 1.0 {
+        let Some((level, progress)) = less(p.xp_level, p.xp_progress, levels) else { return false };
+        let paid = player.set_experience_levels(host, level);
+        let need = player.xp_needed_for_next_level(host).unwrap_or(7) as f32;
+        return paid && player.set_experience_points(host, (progress * need) as i32);
+    }
     let need = player.xp_needed_for_next_level(host).unwrap_or(7).max(1) as f32;
     let have = p.xp_progress * need;
     let cost = (levels * need).ceil().max(1.0);
@@ -331,6 +343,13 @@ pub fn spared(victim: u32, causing: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn several_levels_are_paid_in_full() {
+        assert_eq!(less(5, 0.5, 3.0), Some((2, 0.5)));
+        assert_eq!(less(3, 0.0, 3.0), Some((0, 0.0)));
+        assert_eq!(less(2, 0.9, 3.0), None);
+    }
 
     #[test]
     fn a_spell_needs_five_pe_for_its_bonus() {
