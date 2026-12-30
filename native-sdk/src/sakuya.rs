@@ -232,6 +232,11 @@ struct Time {
 
 static TIME: LazyLock<Mutex<Time>> = LazyLock::new(Default::default);
 
+/// Whether time is stopped for `id`: nothing it does harms anyone.
+pub fn holds(id: i32) -> bool {
+    id != 0 && TIME.lock().is_ok_and(|t| t.held.contains_key(&(id as u32)))
+}
+
 fn let_go(host: &mut dyn ServerHost, id: u32) {
     let Some(e) = host.entity(id) else { return };
     if let Some(mob) = host.mob(e) {
@@ -241,7 +246,7 @@ fn let_go(host: &mut dyn ServerHost, id: u32) {
 }
 
 fn stop_time(host: &mut dyn ServerHost, p: &Caster) {
-    let left = TIME.lock().ok().and_then(|t| t.ready.get(&p.uuid).filter(|r| t.now < **r).map(|r| r - t.now));
+    let left = TIME.lock().ok().and_then(|t| t.ready.get(&p.uuid).filter(|r| !p.rested && t.now < **r).map(|r| r - t.now));
     if let Some(left) = left {
         host.action_bar(p.uuid, Text::literal(format!("Recharging: {}s", left.div_ceil(20))));
         return;

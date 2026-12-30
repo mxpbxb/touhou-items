@@ -27,6 +27,7 @@ mod props;
 mod yuyuko;
 mod wrench;
 mod sakuya;
+mod foreign;
 mod junko;
 mod pearl;
 mod items;
@@ -1148,7 +1149,7 @@ pub(crate) fn declare(
         );
         return InteractionResult::Consume;
     }
-    let creative = player.game_mode == 1;
+    let creative = player.free || player.game_mode == 1;
     // With nothing in sight it fires all the same, where its user looks.
     let (target, target_point) = match find_target(host, player) {
         Some((t, at)) => (Some(t), at),
@@ -1569,11 +1570,25 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
+    /// Seija turned over has her eyes where her head is.
+    fn entity_size(&self, host: &dyn mod_api::Host, event: &mut mod_api::EntitySizeEvent<'_>) {
+        seija::size(host, event);
+    }
+
+    /// And her left is her left, the way she sees it.
+    fn movement_input(&self, _: &dyn ClientHost, event: &mut mod_api::MovementInputEvent) {
+        if seija::flipped() {
+            event.strafe = -event.strafe;
+            std::mem::swap(&mut event.left_key, &mut event.right_key);
+        }
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         nue::client_tick(host);
         props::client_tick(host);
         bugs::client_tick(host);
         dive::client_tick(host);
+        seija::client_tick(host);
         if let Ok(mut shots) = CLIENT.lock() {
             shots.retain(|_, s| s.step());
         }
@@ -1589,6 +1604,7 @@ impl Hooks for Mod {
         bugs::clear();
         chen::client_clear();
         dive::client_clear();
+        seija::client_clear();
         if let Ok(mut shots) = CLIENT.lock() {
             shots.clear();
         }
@@ -1698,7 +1714,11 @@ impl Hooks for Mod {
     /// The Mochi Hammer's combo (`combo`): its first hit leaves no invulnerability, so a second
     /// lands while the mob is in the air; any other hammer hit within the first's 10 ticks is held off.
     fn living_incoming_damage(&self, _: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
-        if seiga::spared(event.entity as u32, event.source.causing as u32) {
+        if seiga::spared(event.entity as u32, event.source.causing as u32) || sakuya::holds(event.source.causing) || sakuya::holds(event.source.direct) {
+            return Flow::Cancel;
+        }
+        // What Arcadian danmaku a parry was too late to turn does nothing either.
+        if event.source.damage_type.starts_with("arcadiandream:danmaku") && youmu::parries(event.entity as u32) {
             return Flow::Cancel;
         }
         // Youmu shrugs off the first hits mobs land.

@@ -36,7 +36,7 @@ pub(crate) mod color {
 
 /// One of `item` gone from the player's hand, unless they are in creative.
 fn spend(host: &mut dyn ServerHost, p: &Caster, item: &str) {
-    if p.game_mode != 1 {
+    if p.game_mode != 1 && !p.free {
         host.spend_item(p.uuid, item, 1);
     }
 }
@@ -136,6 +136,11 @@ pub(crate) fn cooled(player: u128, what: &'static str, gap: Duration) -> bool {
     }
     s.ready.insert((player, what), now + gap);
     true
+}
+
+/// As [`cooled`], for what recharges: at once with recharges off, but for a held key's repeats.
+fn recharged(p: &Caster, what: &'static str, gap: Duration) -> bool {
+    if p.rested { cooled(p.uuid, "no_recharge", Duration::from_millis(500)) } else { cooled(p.uuid, what, gap) }
 }
 
 fn float(t: Option<&Tag>) -> Option<f64> {
@@ -568,7 +573,7 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
         }
         // Kaguya's mallet: for a while, bigger and stronger.
         "miracle_mallet" => {
-            if cooled(p.uuid, "mallet", Duration::from_secs(30)) {
+            if recharged(&p, "mallet", Duration::from_secs(30)) {
                 host.apply_effect(p.uuid, &effect("minecraft:strength", 1, 400));
                 host.apply_effect(p.uuid, &effect("minecraft:resistance", 0, 400));
                 sound(host, &p, "minecraft:block.amethyst_block.chime", 0.6);
@@ -577,7 +582,7 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
         }
         // Time stops for everything around but its holder.
         "sakuya_stopwatch" => {
-            if cooled(p.uuid, "stopwatch", Duration::from_secs(20)) {
+            if recharged(&p, "stopwatch", Duration::from_secs(20)) {
                 for id in around(host, &p, 16.0) {
                     mob_effect(host, id, "minecraft:slowness", 9, 100);
                 }
@@ -588,7 +593,7 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
         }
         // Suika's gourd never runs dry.
         "ibuki_gourd" => {
-            if cooled(p.uuid, "gourd", Duration::from_secs(10)) {
+            if recharged(&p, "gourd", Duration::from_secs(10)) {
                 host.apply_effect(p.uuid, &effect("minecraft:strength", 1, 1200));
                 host.apply_effect(p.uuid, &effect("minecraft:nausea", 0, 100));
                 sound(host, &p, "minecraft:entity.generic.drink", 0.8);
@@ -596,7 +601,7 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
             Flow::Cancel
         }
         "illness_charm" => {
-            if cooled(p.uuid, "charm", Duration::from_secs(30)) {
+            if recharged(&p, "charm", Duration::from_secs(30)) {
                 host.apply_effect(p.uuid, &effect("minecraft:regeneration", 1, 200));
                 sound(host, &p, "minecraft:block.amethyst_block.resonate", 1.2);
             }

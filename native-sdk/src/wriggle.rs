@@ -206,7 +206,7 @@ fn poison(host: &mut dyn ServerHost, victim: u32, ticks: i32) {
 /// Whether the spell must still wait: then she is told.
 fn waits(host: &mut dyn ServerHost, p: &Caster, gather: bool, now: u64) -> bool {
     let ready = STATE.lock().ok().and_then(|s| s.ready.get(&(p.uuid, gather)).copied()).unwrap_or(0);
-    let wait = p.game_mode != 1 && now < ready;
+    let wait = p.game_mode != 1 && !p.rested && now < ready;
     if wait {
         let name = if gather { "Gather Bugs" } else { "Night Bug Storm" };
         host.action_bar(p.uuid, Text::literal(format!("{name} recharging: {}s", (ready - now).div_ceil(20))));

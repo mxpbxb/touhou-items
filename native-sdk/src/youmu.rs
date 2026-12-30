@@ -37,7 +37,7 @@ const TWIN_REST: u64 = 60 * 20;
 /// Two food points, saturation first.
 const TWIN_HUNGER: i32 = 16;
 /// How long a parry lasts, and from one to the next.
-const WINDOW: u64 = 8;
+const WINDOW: u64 = 12;
 const PARRY_REST: u64 = 30;
 /// A held use key clicks again every few ticks: only a click after a longer gap is a new one.
 const LET_GO: u64 = 6;
@@ -224,7 +224,7 @@ pub fn used(host: &mut dyn ServerHost, hand: Hand, item: &str, stack: &ItemStack
         let a = s.parry.entry(p.uuid).or_default();
         let held = a.click != 0 && now <= a.click + LET_GO;
         a.click = now.max(1);
-        let opens = !held && now >= a.ready;
+        let opens = !held && (p.rested || now >= a.ready);
         if opens {
             a.until = now + WINDOW;
             a.ready = now + PARRY_REST;
@@ -287,6 +287,11 @@ fn turn_back(s: &mut Shot, me: u32, to: V3) {
     s.dirty = true;
 }
 
+/// Whether `id` parries now.
+pub fn parries(id: u32) -> bool {
+    STATE.lock().is_ok_and(|s| s.open.contains(&id))
+}
+
 /// Before the shots of a tick hit: those that reach one who parries go back.
 pub fn parry(shots: &mut [Shot], bodies: &[(u32, String, [[f64; 3]; 2])]) {
     let Ok(mut s) = STATE.lock() else { return };
@@ -330,7 +335,7 @@ pub fn voids(victim: u32, causing: i32, kind: &str, amount: f32) -> bool {
 
 fn cast(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     let wait = STATE.lock().ok().and_then(|s| s.ready.get(&p.uuid).copied()).unwrap_or(0);
-    if now < wait {
+    if now < wait && !(p.rested && !twin(p.uuid)) {
         say(host, p, format!("Two Swords recharging: {}s", (wait - now).div_ceil(20)));
         return;
     }
@@ -395,6 +400,9 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
             }
             (over, open, s.guards.get_mut(&p.uuid).is_some_and(|g| g.rest(now)))
         };
+        if open {
+            turned.extend(turn_foreign(host, p, e).into_iter().map(|whose| (me, whose)));
+        }
         if !open && on(PARRYING) {
             let _ = e.remove_tag(host, PARRYING);
         }
@@ -429,6 +437,23 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
         }
     }
     ghosts(host, &casters, now, drawn);
+}
+
+/// Turns back what other mods' danmaku reaches her this tick or the next: whose they were.
+fn turn_foreign(host: &mut dyn ServerHost, p: &Caster, e: mod_api::EntityRef) -> Vec<u32> {
+    let Some(body) = e.bounding_box(host) else { return Vec::new() };
+    let mut whose = Vec::new();
+    for b in crate::foreign::near(host, &p.dimension, crate::middle(body), REACH + 5.0, p.entity_id as u32) {
+        if !reaches(b.pos, b.pos + b.motion, 0.15, body) {
+            continue;
+        }
+        let owner = b.owner.and_then(|id| host.entity(id)).and_then(|o| o.bounding_box(host));
+        let to = owner.map_or(b.pos - b.motion, crate::middle);
+        if crate::foreign::send(host, &b, e, to, BACK_SPEED) {
+            whose.push(b.owner.unwrap_or(p.entity_id as u32));
+        }
+    }
+    whose
 }
 
 /// Her phantom half goes after `target`, for the whole while again.

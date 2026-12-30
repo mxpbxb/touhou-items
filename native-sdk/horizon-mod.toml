@@ -21,6 +21,21 @@ helper = "src/mixins/turned.rs"
 bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
 
 [[native.mixin]]
+id = "turned-over-view"
+kind = "RETURN"
+target = "horizon_client::game::native_hooks::Game::native_shake_matrix"
+helper = "src/mixins/rolled.rs"
+bindings = [{ name = "value", ty = "glam::Mat4", value = "$value" }]
+
+[[native.mixin]]
+id = "turned-over-look"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::pointer_capture::Game::look_turn"
+helper = "src/mixins/rolled-look.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }, { name = "x", ty = "f64", value = "x" }, { name = "y", ty = "f64", value = "y" }]
+
+[[native.mixin]]
 id = "fooled-eyes-items"
 kind = "HEAD"
 cancellable = true

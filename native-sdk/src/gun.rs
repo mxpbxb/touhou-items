@@ -56,6 +56,9 @@ pub fn tenth_buys() -> f32 {
 
 /// Takes `levels` of experience, or VEXP at double, a tenth at a time as they add up.
 pub fn pay(host: &mut dyn ServerHost, p: &Caster, levels: f32) -> bool {
+    if p.free {
+        return true;
+    }
     let owed = OWED.lock().ok().and_then(|o| o.get(&p.uuid).copied()).unwrap_or(0.0) + levels;
     if owed < tenth_buys() {
         OWED.lock().ok().map(|mut o| o.insert(p.uuid, owed));
@@ -151,7 +154,7 @@ pub fn fire(host: &mut dyn ServerHost, p: &Caster, from: V3, look: V3, me: u32) 
         o.extend(ids);
     }
     sound(host, p, "minecraft:item.crossbow.shoot", 1.6);
-    let creative = p.game_mode == 1;
+    let creative = p.free || p.game_mode == 1;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     let roll = (nanos.wrapping_mul(2654435761) ^ p.uuid as u32) as f32 / u32::MAX as f32;
     if creative || !costs(level(host, UNBREAKING), roll) {

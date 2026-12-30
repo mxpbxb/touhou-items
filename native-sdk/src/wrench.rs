@@ -139,7 +139,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster) {
     if !cooled(p.uuid, "kappa_wrench", WAIT) {
         return;
     }
-    if p.game_mode != 1 {
+    if p.game_mode != 1 && !p.free {
         let cost = cost_of(host, p, SHOT_FE);
         let paid = take(host, &ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Main }, cost)
             || take(host, &ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Off }, cost)
@@ -185,16 +185,16 @@ fn call(host: &mut dyn ServerHost, p: &Caster, victim: u32) {
             m.idle = 0;
             return;
         }
-        if s.gone.get(&p.uuid).is_some_and(|t| s.now < t + AGAIN) {
+        if !p.rested && s.gone.get(&p.uuid).is_some_and(|t| s.now < t + AGAIN) {
             return;
         }
     }
     let cost = cost_of(host, p, LASER_FE);
-    if p.game_mode != 1 && !cells(host, p.uuid).iter().any(|(slot, _)| holds(host, &ItemPlace::PlayerSlot { player: p.uuid, slot: *slot }, cost)) {
+    if p.game_mode != 1 && !p.free && !cells(host, p.uuid).iter().any(|(slot, _)| holds(host, &ItemPlace::PlayerSlot { player: p.uuid, slot: *slot }, cost)) {
         say(host, p, "The summoned cells need a charged Kappa Cell in your inventory");
         return;
     }
-    if p.game_mode != 1 && !crate::vexp::take_tenths(host, p.uuid, CALL_TENTHS) {
+    if p.game_mode != 1 && !p.free && !crate::vexp::take_tenths(host, p.uuid, CALL_TENTHS) {
         say(host, p, "Summoning the cells takes 3 VEXP");
         return;
     }
@@ -229,7 +229,7 @@ fn holds(host: &mut dyn ServerHost, place: &ItemPlace, cost: u32) -> bool {
 /// One laser of the `i`th cell: from her `i`th best cell, or the next with power. Its damage.
 fn power(host: &mut dyn ServerHost, p: &Caster, i: usize) -> Option<f32> {
     let cells = cells(host, p.uuid);
-    if p.game_mode == 1 {
+    if p.free || p.game_mode == 1 {
         return Some(cells.get(i % cells.len().max(1)).map_or(TIERS[0].1, |c| c.1));
     }
     let cost = cost_of(host, p, LASER_FE);

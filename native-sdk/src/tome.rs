@@ -149,9 +149,9 @@ fn card(host: &mut dyn ServerHost, p: &Caster, stack: &ItemStack) {
         return;
     }
     let me = p.entity_id as u32;
-    let creative = p.game_mode == 1;
+    let creative = p.free || p.game_mode == 1;
     let since = LAST_CARD.lock().ok().and_then(|l| l.get(&p.uuid).map(|t| t.elapsed()));
-    if let Some(since) = since.filter(|s| *s < CARD_COOLDOWN) {
+    if let Some(since) = since.filter(|s| !p.rested && *s < CARD_COOLDOWN) {
         let left = (CARD_COOLDOWN - since).as_secs() + 1;
         host.action_bar(p.uuid, Text::literal(format!("The grimoire's next card is ready in {left} s")));
         return;

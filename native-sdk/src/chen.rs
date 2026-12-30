@@ -113,7 +113,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     }
     for p in casters.iter().filter(|p| asked.contains(&p.uuid) && may.contains(&p.uuid)) {
         let rested = STATE.lock().is_ok_and(|mut s| {
-            let ok = s.ready.get(&p.uuid).is_none_or(|t| now >= *t);
+            let ok = p.rested || s.ready.get(&p.uuid).is_none_or(|t| now >= *t);
             if ok {
                 s.ready.insert(p.uuid, now + REST);
             }

@@ -112,7 +112,7 @@ pub fn shape(charged: bool, tree: bool) -> (i32, i32, f32) {
 
 /// Five levels at once, VEXP first.
 fn pay_charge(host: &mut dyn ServerHost, p: &Caster) -> bool {
-    if p.game_mode == 1 || crate::vexp::take_tenths(host, p.uuid, CHARGE_LEVELS as u32 * 20) {
+    if p.free || p.game_mode == 1 || crate::vexp::take_tenths(host, p.uuid, CHARGE_LEVELS as u32 * 20) {
         return true;
     }
     p.xp_level >= CHARGE_LEVELS && host.player(p.uuid).is_some_and(|x| x.set_experience_levels(host, p.xp_level - CHARGE_LEVELS))
@@ -152,7 +152,7 @@ pub fn fan(host: &mut dyn ServerHost, p: &Caster, from: V3, look: V3, me: u32) {
         }
         return;
     }
-    let charged = have > 0 && (p.game_mode == 1 || set_petals(host, place, &stack, have - 1));
+    let charged = have > 0 && (p.free || p.game_mode == 1 || set_petals(host, place, &stack, have - 1));
     let (n, rows, damage) = shape(charged, bloom(me) > 1.0);
     crate::fire_now(&p.dimension, me, |f| {
         for row in 0..rows {
@@ -164,13 +164,13 @@ pub fn fan(host: &mut dyn ServerHost, p: &Caster, from: V3, look: V3, me: u32) {
         }
     });
     if charged {
-        host.action_bar(p.uuid, Text::literal(format!("Petals: {}", have - i32::from(p.game_mode != 1))));
+        host.action_bar(p.uuid, Text::literal(format!("Petals: {}", have - i32::from(p.game_mode != 1 && !p.free))));
     }
     sound(host, p, "minecraft:entity.allay.item_thrown", 0.7);
 }
 
 fn call_tree(host: &mut dyn ServerHost, p: &Caster, now: u64) {
-    let left = STATE.lock().ok().and_then(|s| s.ready.get(&p.uuid).filter(|r| now < **r).map(|r| r - now));
+    let left = STATE.lock().ok().and_then(|s| s.ready.get(&p.uuid).filter(|r| !p.rested && now < **r).map(|r| r - now));
     if let Some(left) = left {
         host.action_bar(p.uuid, Text::literal(format!("Recharging: {}s", left.div_ceil(20))));
         return;

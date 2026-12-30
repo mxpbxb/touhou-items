@@ -130,6 +130,31 @@ pub fn steal(shots: &mut [Shot], dimension: &str) {
     }
 }
 
+/// Other mods' danmaku (`foreign`): where each near a stealing Junko was a tick
+/// ago, by her and it.
+static BULLETS: LazyLock<Mutex<HashMap<(u32, u32), V3>>> = LazyLock::new(Default::default);
+
+/// Takes up to `room` of them that went past `h`: how many.
+fn take_bullets(host: &mut dyn ServerHost, h: &Her, room: u32) -> u32 {
+    // As far as a fast one goes in a tick, past her reach.
+    let near = crate::foreign::near(host, &h.dimension, h.now, h.radius + 5.0, h.me);
+    let Ok(mut known) = BULLETS.lock() else { return 0 };
+    let old: HashMap<u32, V3> = known.iter().filter(|(k, _)| k.0 == h.me).map(|(k, v)| (k.1, *v)).collect();
+    known.retain(|k, _| k.0 != h.me);
+    let mut took = 0;
+    for b in near {
+        let (e, pos) = (b.entity, b.pos);
+        // New to her: where its motion says it came from.
+        let from = old.get(&e.id()).copied().unwrap_or(pos - b.motion);
+        if took < room && passes(h.was, h.now, from, pos, h.radius) && e.remove(host, mod_api::RemovalReason::Discarded) {
+            took += 1;
+        } else {
+            known.insert((h.me, e.id()), pos);
+        }
+    }
+    took
+}
+
 /// The shape what she stored comes out in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
@@ -307,13 +332,16 @@ pub fn tick(host: &mut dyn ServerHost) {
         h.now = middle;
         h.dimension.clone_from(&p.dimension);
         (h.radius, h.most) = (with.radius, with.most);
+        if h.until > now && !far {
+            stolen += take_bullets(host, &h, with.most.saturating_sub(h.stored + stolen));
+        }
         h.stored = (h.stored + stolen).min(with.most.max(h.stored));
         if p.health <= 0.0 {
             h.until = 0;
             h.gathering = None;
         }
         if steal {
-            if now < h.ready {
+            if now < h.ready && !p.rested {
                 bar(host, p, format!("Steal Danmaku recharging: {}s", (h.ready - now).div_ceil(20)));
             } else {
                 h.until = now + STEAL_TICKS;

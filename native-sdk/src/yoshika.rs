@@ -98,7 +98,7 @@ pub fn hit(shot: u32, owner: u32, victim: u32, kind: &str) {
 
 fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     let wait = STATE.lock().ok().and_then(|s| s.ready.get(&p.uuid).copied()).unwrap_or(0);
-    if now < wait {
+    if now < wait && !p.rested {
         host.action_bar(p.uuid, Text::literal(format!("Poison Raze recharging: {}s", (wait - now).div_ceil(20))));
         return;
     }

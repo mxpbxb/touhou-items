@@ -202,7 +202,7 @@ fn tenko(f: &mut Fire<'_>, at: V3, yaw: f32, boost: f32) {
 
 fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
     let me = p.entity_id as u32;
-    if let Some(ready) = READY.lock().ok().and_then(|r| r.get(&p.uuid).copied()).filter(|r| now < *r) {
+    if let Some(ready) = READY.lock().ok().and_then(|r| r.get(&p.uuid).copied()).filter(|r| !p.rested && now < *r) {
         host.action_bar(p.uuid, Text::literal(format!("Recharging: {}s", (ready - now).div_ceil(20))));
         return;
     }

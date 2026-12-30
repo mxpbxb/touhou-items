@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 use mod_api::{ActiveEffect, AttributeModifier, AttributeOperation, Identifier, ModifierLifetime, ServerHost, Text};
 
@@ -21,7 +22,7 @@ pub const TURN_TAG: &str = "thkaguyamod.seija_turn";
 /// To every client: the entity ids of what is upside down, one a line.
 pub const PAYLOAD: &str = "thkaguyamod_native:turned";
 
-const TURNED_TICKS: u64 = 60;
+const TURNED_TICKS: u64 = 10 * 20;
 /// What is left of a fall's harm to her, and of anything else's.
 const FALL_HARM: f32 = 0.4;
 const HARM: f32 = 0.9;
@@ -32,6 +33,11 @@ const HIGHEST: f64 = 48.0;
 const GRAVITY: &str = "minecraft:gravity";
 /// Her gravity's own way up: twice itself taken off.
 const OVER: f64 = -2.0;
+const SCALE: &str = "minecraft:scale";
+/// Too little to see, but her size is worked out again with it, and so [`size`] is asked.
+const HAIR: f64 = 0.0002;
+/// How long her view takes to turn, in seconds.
+const ROLL: f32 = 0.35;
 
 struct Up {
     entity: u32,
@@ -83,7 +89,7 @@ pub fn hit(host: &mut dyn ServerHost, shot: u32, victim: u32) {
     }
     let living = host.entity(victim).and_then(|e| host.living(e));
     if let (Some(l), Some(key)) = (living, host.effect_key("minecraft:levitation")) {
-        l.add_effect(host, &ActiveEffect::new(key, TURNED_TICKS as i32, 2, false, true, true));
+        l.add_effect(host, &ActiveEffect::new(key, TURNED_TICKS as i32, 0, false, true, true));
     }
 }
 
@@ -102,12 +108,32 @@ fn turn(host: &mut dyn ServerHost, entity: u32, over: bool) -> bool {
     let (Some(l), Some(id)) = (host.entity(entity).and_then(|e| host.living(e)), Identifier::parse_namespaced("thkaguyamod:turned_over")) else {
         return false;
     };
+    // Her gravity first: [`size`] goes by it.
     if over {
+        let hair = AttributeModifier::new(id.clone(), HAIR, AttributeOperation::AddMultipliedTotal);
         let m = AttributeModifier::new(id, OVER, AttributeOperation::AddMultipliedTotal);
-        l.replace_attribute_modifier(host, GRAVITY, m, ModifierLifetime::Transient)
+        let done = l.replace_attribute_modifier(host, GRAVITY, m, ModifierLifetime::Transient);
+        l.replace_attribute_modifier(host, SCALE, hair, ModifierLifetime::Transient);
+        done
     } else {
-        l.remove_attribute_modifier(host, GRAVITY, &id)
+        let done = l.remove_attribute_modifier(host, GRAVITY, &id);
+        l.remove_attribute_modifier(host, SCALE, &id);
+        done
     }
+}
+
+/// Her size, worked out: turned over, her eyes are as far from the top of her as they were from
+/// her feet.
+pub fn size(host: &dyn mod_api::Host, event: &mut mod_api::EntitySizeEvent<'_>) {
+    let up = event.entity.kind(host).is_some_and(|k| k.id(host) == "minecraft:player")
+        && host.living(event.entity).and_then(|l| l.attribute_value(host, GRAVITY)).is_some_and(|g| g < 0.0);
+    if up {
+        event.size[2] = turned_eye(event.size[1], event.size[2]);
+    }
+}
+
+fn turned_eye(height: f32, eye: f32) -> f32 {
+    (height - eye).clamp(0.05, height.max(0.05))
 }
 
 /// Whether she, at `y`, has gone up too far from where she last stood still.
@@ -237,6 +263,52 @@ pub fn forget() {
     }
 }
 
+/// On her own client: whether she is turned over, since when, and how far her view had rolled then.
+static VIEW: Mutex<Option<(bool, Instant, f32)>> = Mutex::new(None);
+
+/// How far a view that had rolled `from` (0 upright, 1 upside down) has, `secs` after it began to go
+/// `over` or back: evenly, eased at both ends.
+fn rolled(over: bool, from: f32, secs: f32) -> f32 {
+    let t = (secs / ROLL).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    from + (f32::from(u8::from(over)) - from) * t
+}
+
+fn view() -> f32 {
+    let v = VIEW.lock().ok().and_then(|v| *v);
+    v.map_or(0.0, |(over, since, from)| rolled(over, from, since.elapsed().as_secs_f32()))
+}
+
+/// How far her own view is rolled over, in radians.
+pub fn roll() -> f32 {
+    view() * std::f32::consts::PI
+}
+
+/// Whether she sees the world upside down: her mouse and strafing go the way she sees it.
+pub fn flipped() -> bool {
+    view() > 0.5
+}
+
+/// Each client tick: whether she herself is turned over.
+pub fn client_tick(host: &dyn mod_api::ClientHost) {
+    let own = host.local_player().is_some_and(|p| over(p.entity().id()));
+    let from = view();
+    if let Ok(mut v) = VIEW.lock()
+        && v.map_or(own, |(was, ..)| was != own)
+    {
+        *v = Some((own, Instant::now(), from));
+    }
+}
+
+pub fn client_clear() {
+    if let Ok(mut v) = VIEW.lock() {
+        *v = None;
+    }
+    if let Ok(mut s) = SEEN.lock() {
+        s.clear();
+    }
+}
+
 pub fn receive(bytes: &[u8]) {
     if let (Some(ids), Ok(mut s)) = (crate::eye::decode_ids(bytes), SEEN.lock()) {
         *s = ids;
@@ -269,6 +341,20 @@ pub fn stop_drawing() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn her_view_rolls_over_and_back() {
+        assert!(rolled(true, 0.0, 0.0) < 1e-6 && (rolled(true, 0.0, 9.0) - 1.0).abs() < 1e-6);
+        assert!((rolled(true, 0.0, ROLL / 2.0) - 0.5).abs() < 1e-6);
+        // Back from halfway.
+        assert!((rolled(false, 0.5, 0.0) - 0.5).abs() < 1e-6 && rolled(false, 0.5, ROLL) < 1e-6);
+    }
+
+    #[test]
+    fn turned_over_her_eyes_are_low() {
+        assert!((turned_eye(1.8, 1.62) - 0.18).abs() < 1e-5);
+        assert!((turned_eye(1.8, turned_eye(1.8, 1.62)) - 1.62).abs() < 1e-5);
+    }
 
     #[test]
     fn she_walks_any_ceiling_but_not_the_sky() {

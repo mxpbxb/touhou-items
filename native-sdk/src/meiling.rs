@@ -140,7 +140,7 @@ fn stomp(host: &mut dyn ServerHost, p: &Caster) {
 }
 
 fn cast(host: &mut dyn ServerHost, p: &Caster, now: u64) {
-    let left = STATE.lock().ok().and_then(|s| s.ready.get(&p.uuid).filter(|r| now < **r).map(|r| r - now));
+    let left = STATE.lock().ok().and_then(|s| s.ready.get(&p.uuid).filter(|r| !p.rested && now < **r).map(|r| r - now));
     if let Some(left) = left {
         host.action_bar(p.uuid, Text::literal(format!("Recharging: {}s", left.div_ceil(20))));
         return;

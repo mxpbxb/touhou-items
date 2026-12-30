@@ -246,7 +246,7 @@ fn charging(host: &mut dyn ServerHost, p: &Caster, ticks: u32) -> Option<u32> {
 
 fn rain(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     let ready = STATE.lock().map_or(0, |s| s.rain);
-    if now < ready {
+    if now < ready && !p.rested {
         host.action_bar(p.uuid, Text::literal(format!("The sky needs {}s", (ready - now).div_ceil(20))));
         return;
     }

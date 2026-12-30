@@ -55,7 +55,7 @@ pub fn throw(host: &mut dyn ServerHost, p: &Caster, me: u32) {
     }
     let awake = tags.iter().any(|t| t == AWAKE_TAG);
     let now = std::time::Instant::now();
-    if let Some(left) = READY.lock().ok().and_then(|r| r.get(&p.uuid).copied()).filter(|t| *t > now) {
+    if let Some(left) = READY.lock().ok().and_then(|r| r.get(&p.uuid).copied()).filter(|t| !p.rested && *t > now) {
         if crate::items::cooled(p.uuid, "gap_pearl_wait", std::time::Duration::from_millis(500)) {
             tell(host, p, &format!("Gap Pearl recharging: {}s", (left - now).as_secs() + 1));
         }

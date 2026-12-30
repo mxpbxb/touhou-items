@@ -125,7 +125,7 @@ pub fn swing(host: &mut dyn ServerHost, p: &Caster) {
             }
             return;
         }
-        s.ready.get(&p.uuid).is_none_or(|r| s.now >= *r)
+        p.rested || s.ready.get(&p.uuid).is_none_or(|r| s.now >= *r)
     };
     if !ready {
         return;

@@ -79,7 +79,7 @@ pub fn on_hit(shot: u32, owner: u32, victim: u32, kind: &str, damage: f32) -> f3
 
 /// Pays `levels` of experience, or first `tenths` of VEXP; creative pays nothing.
 pub(crate) fn pay_levels(host: &mut dyn ServerHost, p: &Caster, tenths: u32, levels: f32) -> bool {
-    if p.game_mode == 1 || crate::vexp::take_tenths(host, p.uuid, tenths) {
+    if p.free || p.game_mode == 1 || crate::vexp::take_tenths(host, p.uuid, tenths) {
         return true;
     }
     let Some(player) = host.player(p.uuid) else { return false };
@@ -154,6 +154,9 @@ pub fn died(host: &mut dyn ServerHost, id: u32, kind: &str) {
 /// Food a spell costs, as exhaustion on the server's own food bar (saturation first, four a food
 /// point): half an exhaustion for each of the `ticks` the old Hunger cost ran.
 pub(crate) fn hunger(host: &mut dyn ServerHost, p: &Caster, ticks: i32) {
+    if p.free {
+        return;
+    }
     if let Some(player) = host.player(p.uuid) {
         let _ = player.add_exhaustion(host, EXHAUSTION_PER_TICK * ticks.max(1) as f32);
     }
