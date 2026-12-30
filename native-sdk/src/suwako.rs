@@ -14,7 +14,7 @@ use crate::seiga::pe_boost;
 use crate::shot::{form, shot_full};
 use crate::vec::{V3, angle, v3};
 
-pub const RING: &str = "thkaguyamod:suwako_iron_ring";
+pub const RING: &str = "lunatic:suwako_iron_ring";
 const DAMAGE: f32 = 9.0;
 const SPEED: f64 = 1.4;
 /// Ticks out before it turns.
@@ -216,7 +216,7 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
     let mut kept = State::default();
     for (uuid, mut r) in rings {
         let Some(p) = casters.iter().find(|p| p.uuid == uuid && p.entity_id as u32 == r.entity && p.dimension == r.dimension && p.health > 0.0) else { continue };
-        let holds = (ItemPlace::PlayerHand { player: uuid, hand: Hand::Main }).stack(host).is_some_and(|s| s.item().id(host) == RING);
+        let holds = (ItemPlace::PlayerHand { player: uuid, hand: Hand::Main }).stack(host).is_some_and(|s| crate::moved::id(host, &s) == RING);
         if !holds && !r.back {
             turn_back(&mut r);
         }

@@ -79,7 +79,7 @@ fn set(boost: Boost) -> Scope {
 pub fn scope(host: &mut dyn ServerHost, p: &Caster, item: &str) -> Scope {
     let stack = [Hand::Main, Hand::Off].into_iter().find_map(|hand| {
         let stack = (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host)?;
-        (stack.item().id(host) == item).then_some(stack)
+        (crate::moved::id(host, &stack) == item).then_some(stack)
     });
     let boost = stack.map_or(Boost::NONE, |stack| {
         Boost::of_levels(GOHEIS.contains(&item), level(host, &stack, SPEEDY), level(host, &stack, ENDERS_ENDER))

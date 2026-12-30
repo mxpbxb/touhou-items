@@ -215,7 +215,7 @@ pub fn forget() {
     }
 }
 
-pub const TRIDENT: &str = "thkaguyamod:nue_trident";
+pub const TRIDENT: &str = "lunatic:nue_trident";
 const TRIDENT_LEVELS: f32 = 0.05;
 
 /// The trident's own danmaku: a shot from each of its points, closing a little way ahead.

@@ -22,7 +22,7 @@ use crate::items::color;
 use crate::shot::{form, shot_full};
 use crate::vec::V3;
 
-pub const GUN: &str = "thkaguyamod:reisen_gun";
+pub const GUN: &str = "lunatic:reisen_gun";
 /// Its shots when full; the item's `max_damage`. It never goes past one short of this.
 pub const SHOTS: u32 = 64;
 /// Charge each shot uses.
@@ -106,7 +106,7 @@ pub fn dry(damage: u32) -> bool {
 fn held(host: &mut dyn ServerHost, p: &Caster) -> Option<(Hand, ItemStack)> {
     [Hand::Main, Hand::Off].into_iter().find_map(|hand| {
         let stack = (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host)?;
-        (stack.item().id(host) == GUN).then_some((hand, stack))
+        (crate::moved::id(host, &stack) == GUN).then_some((hand, stack))
     })
 }
 
@@ -174,7 +174,7 @@ pub fn recharge(host: &mut dyn ServerHost, slot: i32) {
     let Some(player) = host.players().acting_player() else { return };
     let place = ItemPlace::PlayerSlot { player: player.uuid(), slot };
     let Some(stack) = place.stack(host) else { return };
-    if stack.item().id(host) != GUN || stack.damage() == 0 {
+    if crate::moved::id(host, &stack) != GUN || stack.damage() == 0 {
         return;
     }
     let now = Instant::now();

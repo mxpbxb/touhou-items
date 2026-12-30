@@ -20,7 +20,7 @@ use crate::seiga::{has_tag, hunger, pay_levels};
 use crate::shot::{form, shot_full};
 use crate::vec::{V3, angle, v3};
 
-pub const FAN: &str = "thkaguyamod:yuyuko_fan";
+pub const FAN: &str = "lunatic:yuyuko_fan";
 pub const TREE_TAG: &str = "thkaguyamod.yuyuko_tree";
 const PETALS: &str = "yuyuko_petals";
 /// What a charge costs in levels, what it gives, and the most the fan holds.
@@ -122,7 +122,7 @@ pub fn fan(host: &mut dyn ServerHost, p: &Caster, from: V3, look: V3, me: u32) {
     let found = [Hand::Main, Hand::Off].into_iter().find_map(|hand| {
         let place = ItemPlace::PlayerHand { player: p.uuid, hand };
         let stack = place.stack(host)?;
-        (stack.item().id(host) == FAN).then_some((place, stack))
+        (crate::moved::id(host, &stack) == FAN).then_some((place, stack))
     });
     let Some((place, stack)) = found else { return };
     let have = petals(&stack);

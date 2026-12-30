@@ -15,7 +15,7 @@ use crate::sdk::{Caster, SpellHost};
 use crate::seiga::pe_boost;
 use crate::vec::{V3, angle, v3};
 
-pub const ANCHOR: &str = "thkaguyamod:murasa_anchor";
+pub const ANCHOR: &str = "lunatic:murasa_anchor";
 /// The gourd does 16.
 const DAMAGE: f32 = 20.0;
 const WET: f32 = 1.4;
@@ -99,7 +99,7 @@ fn hand(p: &Caster) -> V3 {
 }
 
 fn holds(host: &mut dyn ServerHost, p: &Caster) -> bool {
-    (ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Main }).stack(host).is_some_and(|s| s.item().id(host) == ANCHOR)
+    (ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Main }).stack(host).is_some_and(|s| crate::moved::id(host, &s) == ANCHOR)
 }
 
 fn wet(host: &dyn ServerHost, id: u32) -> bool {

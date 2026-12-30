@@ -26,7 +26,7 @@ const PARRYING: &str = "thkaguyamod.parrying";
 /// A shot another mod turned back for her, with its shooter's entity id after it.
 const PARRIED: &str = "thkaguyamod.parried.";
 const YOUMU_TAG: &str = "gensokyo_flight.perk.youmu";
-const LONG: &str = "thkaguyamod:roukanken";
+const LONG: &str = "lunatic:roukanken";
 const SHORT: &str = "thkaguyamod:hakurouken";
 /// In the custom data of the sword the spell lends her.
 const LENT: &str = "thkaguyamod_lent";

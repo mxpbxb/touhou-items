@@ -16,13 +16,15 @@ use crate::seiga::{hunger, pe_boost};
 use crate::shot::{form, shot_full, special};
 use crate::vec::{V3, angle, v3};
 
-pub const DRILL: &str = "thkaguyamod:tenshi_keystone_drill";
+pub const DRILL: &str = "lunatic:tenshi_keystone_drill";
 /// A bite of the drill every half second.
 const BITE_TICKS: u64 = 10;
 const BITE_DAMAGE: f32 = 5.0;
 const BITE_LEVELS: f32 = 0.02;
 const REACH: f64 = 4.0;
 const THROW_LEVELS: f32 = 0.1;
+/// And a food point, saturation first; without one it is not thrown.
+const THROW_FOOD: i32 = 16;
 const THROW_DAMAGE: f32 = 10.0;
 const THROW_REACH: f64 = 3.0;
 const SHOT_DAMAGE: f32 = 4.0;
@@ -76,6 +78,18 @@ fn pays(host: &mut dyn ServerHost, p: &Caster, levels: f32, food: i32) -> bool {
     false
 }
 
+/// Whether she has a food point to give, saturation counted.
+fn fed(host: &mut dyn ServerHost, p: &Caster) -> bool {
+    if p.game_mode == 1 || p.free {
+        return true;
+    }
+    let fed = host.player(p.uuid).and_then(|e| e.food(host)).is_some_and(|f| f.level as f32 + f.saturation >= 1.0);
+    if !fed && cooled(p.uuid, "drill_food", Duration::from_secs(2)) {
+        host.action_bar(p.uuid, Text::literal("Too hungry to throw the drill"));
+    }
+    fed
+}
+
 /// The use key: true when it was thrown, false when it is to be held out.
 pub fn used(host: &mut dyn ServerHost, p: &Caster) -> bool {
     if STATE.lock().is_ok_and(|s| s.slams.contains_key(&p.uuid)) {
@@ -91,7 +105,7 @@ pub fn used(host: &mut dyn ServerHost, p: &Caster) -> bool {
         .and_then(|l| l.clip(host, from.array(), to.array(), ClipBlock::Collider, ClipFluid::None))
         .filter(|h| !h.miss && !h.world_border && matches!(h.face, BlockFace::Up));
     let Some(hit) = hit else { return false };
-    if !cooled(p.uuid, "drill_throw", Duration::from_millis(2500)) || !pays(host, p, THROW_LEVELS, 2) {
+    if !fed(host, p) || !cooled(p.uuid, "drill_throw", Duration::from_millis(2500)) || !pays(host, p, THROW_LEVELS, THROW_FOOD) {
         return true;
     }
     if let Ok(mut s) = STATE.lock() {
@@ -225,7 +239,7 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
     for p in casters.iter().filter(|p| p.health > 0.0 && !slams.contains_key(&p.uuid)) {
         let using = host.entity(p.entity_id as u32).and_then(|e| host.living(e)).filter(|l| l.item_use_remaining(host).is_some_and(|r| r > 0)).and_then(|l| l.used_item_hand(host));
         let Some(hand) = using else { continue };
-        if (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host).is_none_or(|s| s.item().id(host) != DRILL) {
+        if (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host).is_none_or(|s| crate::moved::id(host, &s) != DRILL) {
             continue;
         }
         drill(host, p, now);

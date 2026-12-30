@@ -100,7 +100,7 @@ struct State {
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 
 fn short(item: &str) -> Option<&str> {
-    item.strip_prefix(NS)
+    item.strip_prefix(NS).or_else(|| crate::moved::name(item))
 }
 
 fn effect(id: &str, amplifier: u8, duration: i32) -> EffectSpec<'_> {
@@ -830,13 +830,13 @@ pub fn eaten(host: &mut dyn ServerHost, item: &str, uuid: u128) {
 fn weight(item: &str) -> Option<(&'static str, u8)> {
     Some(match item {
         "murasa_anchor" => ("minecraft:slowness", 1),
-        "onbashira" | "mochi_hammer" => ("minecraft:slowness", 0),
+        "onbashira" | "mochi_hammer" | "tenshi_keystone_drill" => ("minecraft:slowness", 0),
         "yuuka_parasol" => ("minecraft:slow_falling", 0),
         _ => return None,
     })
 }
 
-/// A tick of a carried stack: the Onbashira, the Mochi Hammer and Murasa's anchor weigh down whoever holds them;
+/// A tick of a carried stack: the Onbashira, the Mochi Hammer, Tenshi's drill and Murasa's anchor weigh down whoever holds them;
 /// Yuuka's Parasol lets them float down.
 pub fn carried(host: &mut dyn ServerHost, slot: i32, selected: bool) {
     crate::gun::recharge(host, slot);
@@ -852,7 +852,7 @@ pub fn carried(host: &mut dyn ServerHost, slot: i32, selected: bool) {
         slot,
     })
     .stack(host)
-    .map(|s| s.item().id(host)) else {
+    .map(|s| crate::moved::id(host, &s)) else {
         return;
     };
     if item == crate::gun::GUN || item == crate::sakuya::KNIVES {
@@ -965,6 +965,7 @@ mod tests {
     fn the_anchor_weighs_more_than_the_hammer() {
         assert_eq!(weight("murasa_anchor"), Some(("minecraft:slowness", 1)));
         assert_eq!(weight("mochi_hammer"), Some(("minecraft:slowness", 0)));
+        assert_eq!(weight("tenshi_keystone_drill"), Some(("minecraft:slowness", 0)));
         assert_eq!(weight("suwako_iron_ring"), None);
     }
 

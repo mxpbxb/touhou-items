@@ -205,6 +205,6 @@ mod tests {
         // Seiga and Tojiko share only a faith.
         assert_eq!(bonus_of("Kaku_Seiga", "thkaguyamod:spell_card_gagouji_cyclone"), SHARED);
         assert_eq!(bonus_of("", spark), 1.0);
-        assert_eq!(bonus_of("Kirisame_Marisa", "thkaguyamod:roukanken"), 1.0);
+        assert_eq!(bonus_of("Kirisame_Marisa", "lunatic:roukanken"), 1.0);
     }
 }

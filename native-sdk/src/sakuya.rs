@@ -22,7 +22,7 @@ use crate::seiga::{has_tag, hunger, pay_levels};
 use crate::shot::{Shot, form, shot_full};
 use crate::vec::{V3, angle, v3};
 
-pub const KNIVES: &str = "thkaguyamod:throwing_knives";
+pub const KNIVES: &str = "lunatic:throwing_knives";
 /// How many it holds; the item's `max_damage` is one more, so it never breaks.
 pub const HOLDS: u32 = 8;
 const SPREAD: u32 = 4;
@@ -44,7 +44,7 @@ static THROWN: LazyLock<Mutex<HashMap<u128, Instant>>> = LazyLock::new(Default::
 fn held(host: &mut dyn ServerHost, p: &Caster, hands: &[Hand]) -> Option<(Hand, ItemStack)> {
     hands.iter().copied().find_map(|hand| {
         let stack = (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host)?;
-        (stack.item().id(host) == KNIVES).then_some((hand, stack))
+        (crate::moved::id(host, &stack) == KNIVES).then_some((hand, stack))
     })
 }
 
@@ -142,7 +142,7 @@ pub fn reload(host: &mut dyn ServerHost, slot: i32) {
     let Some(player) = host.players().acting_player() else { return };
     let place = ItemPlace::PlayerSlot { player: player.uuid(), slot };
     let Some(stack) = place.stack(host) else { return };
-    if stack.item().id(host) != KNIVES || stack.damage() == 0 {
+    if crate::moved::id(host, &stack) != KNIVES || stack.damage() == 0 {
         return;
     }
     let now = Instant::now();

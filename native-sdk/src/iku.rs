@@ -16,7 +16,7 @@ use crate::seiga::{has_tag, hunger, pay_levels, pe_boost};
 use crate::shot::{form, shot_full};
 use crate::vec::{V3, angle, v3};
 
-pub const RIBBON: &str = "thkaguyamod:iku_ribbon";
+pub const RIBBON: &str = "lunatic:iku_ribbon";
 pub const LIGHTNING_TAG: &str = "thkaguyamod.iku_lightning";
 pub const RAIN_TAG: &str = "thkaguyamod.iku_rain";
 

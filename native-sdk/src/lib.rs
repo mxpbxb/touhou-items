@@ -25,6 +25,8 @@ mod meiling;
 mod murasa;
 mod props;
 mod yuyuko;
+mod moved;
+mod way;
 mod wrench;
 mod sakuya;
 mod foreign;
@@ -396,6 +398,18 @@ fn ahead(user: &Actor) -> V3 {
     eye + v3(look.x * TARGET_RANGE, look.y * TARGET_RANGE, look.z * TARGET_RANGE)
 }
 
+/// The living thing right where the caster looks, behind a wall or not.
+fn looked_at(host: &mut dyn ServerHost, p: &Caster) -> Option<u32> {
+    let user = actor(p);
+    let eye = user.pos + v3(0.0, user.eye_height, 0.0);
+    bodies(host, &p.dimension)
+        .into_iter()
+        .filter(|(id, kind, _)| *id != p.entity_id as u32 && !passive(kind) && !kind.starts_with("alice_dolls:"))
+        .filter_map(|(id, _, b)| Some((ray_box(eye, user.look(), TARGET_RANGE, grow(b, 0.3))?, id)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, id)| id)
+}
+
 /// The nearest living thing in the caster's sight, as the original picks a spell card's target.
 fn find_target(host: &mut dyn ServerHost, p: &Caster) -> Option<(u32, V3)> {
     let user = actor(p);
@@ -537,7 +551,7 @@ impl Server {
         let seed = u64::from(self.rng.int(u32::MAX)) << 32 | u64::from(self.rng.int(u32::MAX));
         let mut w = World::new(host, dimension, shots, self.next_id);
         sakuya::guide(&*w.host, &mut w.shots, dimension);
-        ran::guide(&mut w.shots, &bodies);
+        ran::guide(&*w.host, dimension, &mut w.shots, &bodies);
 
         let halts = sakuya::halts(dimension, &players);
         let mut hung = std::mem::take(&mut self.hung);
@@ -1271,7 +1285,7 @@ impl ItemPart for TouhouItem {
         let HostSide::Server(host) = host else {
             return None;
         };
-        let item = event.stack.item().id(host);
+        let item = moved::id(host, event.stack);
         if youmu::used(host, event.hand, &item, event.stack) {
             return Some(InteractionResult::Consume);
         }
@@ -1292,7 +1306,7 @@ impl ItemPart for TouhouItem {
     fn on_entity_swing(&self, host: HostSide<'_>, event: &mut mod_api::OnEntitySwingEvent<'_>) -> Flow {
         if let HostSide::Server(host) = host
             && event.hand == mod_api::Hand::Main
-            && let item = event.stack.item().id(host)
+            && let item = moved::id(host, event.stack)
             && (item == sakuya::KNIVES || item == murasa::ANCHOR || item == ran::CARD || item == suwako::RING || item == iku::RIBBON)
             && let Some(p) = host.casters().into_iter().find(|p| Some(p.entity_id) == event.entity)
         {
@@ -1312,20 +1326,23 @@ impl ItemPart for TouhouItem {
     }
 
     fn hurt_enemy(&self, host: &mut dyn ServerHost, event: &mut HurtEnemyEvent<'_>) {
-        let item = event.stack.item().id(host);
+        let item = moved::id(host, event.stack);
         items::hurt_enemy(host, &item, event.entity, event.kind);
     }
 
     fn release_using(&self, host: HostSide<'_>, event: &mut ReleaseUsingEvent<'_>) {
         let HostSide::Server(host) = host else { return };
-        let item = event.stack.item().id(host);
+        let item = moved::id(host, event.stack);
         if items::release(host, &item, event.entity, event.time_left) {
             event.used = true;
         }
     }
 
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
-        if event.stack.item().id(host) == eye::OLD_EYE {
+        if moved::turn(host, event.slot, event.stack) {
+            return;
+        }
+        if moved::id(host, event.stack) == eye::OLD_EYE {
             eye::turn_eye(host, event.slot);
             return;
         }
@@ -1336,17 +1353,17 @@ impl ItemPart for TouhouItem {
     }
 
     fn tooltip(&self, host: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
-        if let Some(line) = torch::tooltip_for(&event.stack.item().id(host)) {
+        if let Some(line) = torch::tooltip_for(&moved::id(host, event.stack)) {
             event.lines.push((Text::literal(line), 0xFFAAAAAA));
         }
-        let lines: &[&str] = match event.stack.item().id(host).as_str() {
-            "thkaguyamod:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
-            "thkaguyamod:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
+        let lines: &[&str] = match moved::id(host, event.stack).as_str() {
+            "lunatic:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
+            "lunatic:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
             suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],
             sakuya::KNIVES => &["Hold use and let go: throw a knife that flies where you look", "Attack: throw four in a spread"],
             tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],
             iku::RIBBON => &["Attack: lash out; its end stings most, and the third lash hardest", "Use: wind, and a gust that lifts you"],
-            ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes"],
+            ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes; use again and it bursts at once", "Sneak and use: it flies straight where you look", "They keep after what you last looked at, and find a way round walls"],
             murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
             yuyuko::FAN => {
                 event.lines.push((Text::literal(format!("Petals: {} of {}", yuyuko::petals(event.stack), yuyuko::HOLDS)), 0xFFFF_9EC8));
@@ -1522,6 +1539,7 @@ impl Hooks for Mod {
             let key = r.item_key(id);
             r.item_part(key, TouhouItem);
         }
+        r.item_part_tag(moved::TAG, TouhouItem);
         let torch = r
             .block_entity_type("gigatorch")
             .blocks(&[torch::GIGATORCH])
@@ -1720,7 +1738,7 @@ impl Hooks for Mod {
             yoshika::tick(host);
             wriggle::tick(host);
             chen::tick(host);
-            ran::tick();
+            ran::tick(host);
             dive::tick(host);
             suwako::tick(host, &mut drawn);
             tenshi::tick(host, &mut drawn);
