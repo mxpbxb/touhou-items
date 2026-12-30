@@ -42,6 +42,8 @@ const PULL_WET: f64 = 1.5;
 const PULL_WALL: f64 = 1.5;
 const PULL_MOST: f64 = 2.0;
 const NEAR: f64 = 1.7;
+/// Exhaustion a block of being pulled costs: a tenth of a food point, saturation first.
+const PULL_EXHAUSTION: f64 = 0.4;
 /// A held attack key swings again and again: only a swing after a rest is a click.
 const REST: Duration = Duration::from_millis(280);
 
@@ -239,6 +241,12 @@ fn ring(host: &mut dyn ServerHost, a: &Anchor, id: &str, pitch: f32) {
     }
 }
 
+/// Exhaustion for coming from `best` blocks away to `d`: none for the first look, or for getting no
+/// nearer.
+fn toll(best: f64, d: f64) -> f32 {
+    if best == f64::MAX { 0.0 } else { ((best - d).max(0.0) * PULL_EXHAUSTION) as f32 }
+}
+
 /// Whether the pull goes on, `d` blocks from it: not once she is there, or gets no nearer.
 fn goes_on(p: &mut Pull, d: f64) -> bool {
     p.ticks += 1;
@@ -259,7 +267,13 @@ fn haul(host: &mut dyn ServerHost, p: &Caster, a: &mut Anchor) {
     let d = to.length();
     let e = player.entity();
     let _ = e.reset_fall_distance(host);
-    if p.sneaking || !goes_on(pull, d) {
+    let before = pull.best;
+    let on = goes_on(pull, d);
+    let cost = toll(before, pull.best.min(before));
+    if cost > 0.0 && !p.free {
+        let _ = player.add_exhaustion(host, cost);
+    }
+    if p.sneaking || !on {
         a.pull = None;
         a.phase = Phase::Back;
         // A little hop, so she gets over the edge it held.
@@ -434,6 +448,18 @@ pub fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pull_is_paid_by_the_block() {
+        let mut p = Pull { ticks: 0, best: f64::MAX, stuck: 0 };
+        let mut paid = 0.0;
+        for d in [20.0, 15.0, 15.0, 10.0, 11.0, 1.0] {
+            let before = p.best;
+            goes_on(&mut p, d);
+            paid += toll(before, p.best);
+        }
+        assert!((paid - 19.0 * PULL_EXHAUSTION as f32).abs() < 1e-4, "{paid}");
+    }
 
     #[test]
     fn it_comes_out_slowly_and_still_flies_straight() {
