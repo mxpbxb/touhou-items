@@ -99,25 +99,26 @@ fn dot(a: V3, b: V3) -> f64 {
     a.x * b.x + a.y * b.y + a.z * b.z
 }
 
-/// Whether one goes for a thing of `kind` by itself: no player, no one's doll, no animal.
+/// Whether one goes for a thing of `kind` by itself: no player and no one's doll.
 fn prey(kind: &str) -> bool {
-    kind != "minecraft:player" && kind != "minecraft:armor_stand" && !kind.starts_with("alice_dolls:") && !crate::passive(kind)
+    kind != "minecraft:player" && kind != "minecraft:armor_stand" && !kind.starts_with("alice_dolls:")
 }
 
-/// What can be hunted from `at` going `way`, the nearest to its way first.
+/// What can be hunted from `at` going `way`, the nearest to its way first,
+/// animals and villagers after all else.
 fn before(bodies: &[Body], me: u32, at: V3, way: V3, range: f64, cos: f64) -> Vec<u32> {
-    let mut all: Vec<(f64, u32)> = bodies
+    let mut all: Vec<(bool, f64, u32)> = bodies
         .iter()
         .filter(|(id, kind, _)| *id != me && prey(kind))
-        .filter_map(|(id, _, b)| {
+        .filter_map(|(id, kind, b)| {
             let to = middle(b) - at;
             let far = to.length();
             let along = dot(to, way) / far.max(1e-6);
-            (far <= range && along >= cos).then_some((along, *id))
+            (far <= range && along >= cos).then_some((crate::passive(kind), along, *id))
         })
         .collect();
-    all.sort_by(|a, b| b.0.total_cmp(&a.0));
-    all.into_iter().map(|a| a.1).collect()
+    all.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    all.into_iter().map(|a| a.2).collect()
 }
 
 /// `way` turned toward `want` by `most` degrees at most.
@@ -167,7 +168,9 @@ fn chosen(host: &mut dyn ServerHost, p: &Caster, eye: V3, look: V3) -> Vec<u32> 
         return vec![id];
     }
     let first = locked.or_else(|| crate::find_target(host, p).map(|t| t.0));
-    let rest = before(&crate::bodies(host, &p.dimension), p.entity_id as u32, eye, look, 40.0, 0.75);
+    let mut all = crate::bodies(host, &p.dimension);
+    all.retain(|(id, kind, _)| crate::pet_owner(host, *id, kind).is_none());
+    let rest = before(&all, p.entity_id as u32, eye, look, 40.0, 0.75);
     first.into_iter().chain(rest.into_iter().filter(|id| Some(*id) != first)).collect()
 }
 
@@ -226,7 +229,19 @@ pub fn great(host: &mut dyn ServerHost, p: &Caster) {
 
 /// Before the shots of a level move: hers turn after what they hunt.
 pub fn guide(host: &dyn ServerHost, dimension: &str, shots: &mut [Shot], bodies: &[Body]) {
+    if STATE.lock().is_ok_and(|s| s.out.is_empty()) {
+        return;
+    }
     let level = host.level(dimension);
+    // They go for no one's tamed animal.
+    let wild: Vec<Body>;
+    let tame = |(id, kind, _): &Body| crate::pet_owner(host, *id, kind).is_some();
+    let bodies = if bodies.iter().any(tame) {
+        wild = bodies.iter().filter(|b| !tame(b)).cloned().collect();
+        &wild
+    } else {
+        bodies
+    };
     steer(shots, bodies, &mut |c| level.and_then(|l| crate::block_id(host, l, c)).is_none_or(|b| crate::passable(&b)));
 }
 
@@ -466,9 +481,9 @@ mod tests {
     }
 
     #[test]
-    fn they_leave_her_and_the_harmless_be() {
+    fn they_leave_her_be_and_take_animals_last() {
         let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let all = [body(1, "minecraft:player", v3(0.0, 0.0, 2.0)), body(2, "minecraft:cow", v3(0.0, 0.0, 5.0)), body(3, "alice_dolls:doll", v3(0.0, 0.0, 6.0)), body(4, "minecraft:zombie", v3(2.0, 0.0, 6.0)), body(7, "minecraft:zombie", v3(0.0, 0.0, -6.0)), body(8, "minecraft:husk", v3(0.0, 0.0, 8.0))];
-        assert_eq!(before(&all, 1, V3::ZERO, v3(0.0, 0.0, 1.0), 40.0, 0.75), vec![8, 4]);
+        assert_eq!(before(&all, 1, V3::ZERO, v3(0.0, 0.0, 1.0), 40.0, 0.75), vec![8, 4, 2]);
     }
 }

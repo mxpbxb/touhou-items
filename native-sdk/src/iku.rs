@@ -238,7 +238,7 @@ fn burst(host: &mut dyn ServerHost) {
     for g in landed {
         for (id, kind, b) in crate::bodies(host, &g.dimension) {
             let body = crate::middle(b);
-            if id == g.owner || kind.starts_with("alice_dolls:") || crate::passive(&kind) {
+            if id == g.owner || kind.starts_with("alice_dolls:") || crate::own_pet(host, id, &kind, g.owner) {
                 continue;
             }
             let Some(way) = thrown(g.at, body) else { continue };
@@ -283,7 +283,7 @@ fn strike(host: &mut dyn ServerHost, p: &Caster, steps: u32) {
     }
     level.play_sound(host, "thkaguyamod:iku.smite", foot.array(), mod_api::SoundSource::Players, 1.0, 1.1 - 0.08 * steps as f32);
     for (id, kind, b) in crate::bodies(host, &p.dimension) {
-        if id == me || kind.starts_with("alice_dolls:") || crate::passive(&kind) || (crate::middle(b) - at).length() > reach {
+        if id == me || kind.starts_with("alice_dolls:") || crate::own_pet(host, id, &kind, me) || (crate::middle(b) - at).length() > reach {
             continue;
         }
         let _ = host.hurt_in(&p.dimension, id, harm, "minecraft:lightning_bolt", Some(me));

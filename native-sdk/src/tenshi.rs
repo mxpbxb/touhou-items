@@ -143,7 +143,7 @@ fn strike(host: &mut dyn ServerHost, s: &Slam) {
     let boost = pe_boost(host, s.entity);
     for (id, kind, b) in crate::bodies(host, &s.dimension) {
         let off = crate::middle(b) - s.to;
-        if id == s.entity || kind.starts_with("alice_dolls:") || crate::passive(&kind) || off.length() > THROW_REACH {
+        if id == s.entity || kind.starts_with("alice_dolls:") || crate::own_pet(host, id, &kind, s.entity) || off.length() > THROW_REACH {
             continue;
         }
         let _ = host.hurt_in(&s.dimension, id, THROW_DAMAGE * boost, "minecraft:mob_attack", Some(s.entity));

@@ -163,7 +163,7 @@ fn run(host: &mut dyn ServerHost) {
         for (id, kind, b) in crate::bodies(host, &w.dimension) {
             let feet = v3((b[0][0] + b[1][0]) / 2.0, b[0][1], (b[0][2] + b[1][2]) / 2.0);
             let off = feet - w.middle;
-            if id == w.who || crate::passive(&kind) || kind.starts_with("alice_dolls:") || !passes(off, from, to) || !w.hit.insert(id) {
+            if id == w.who || crate::own_pet(host, id, &kind, w.who) || kind.starts_with("alice_dolls:") || !passes(off, from, to) || !w.hit.insert(id) {
                 continue;
             }
             let _ = host.hurt_in(&w.dimension, id, harm(from) * w.boost, "minecraft:mob_attack", Some(w.who));

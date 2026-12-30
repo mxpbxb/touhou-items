@@ -208,7 +208,7 @@ fn land(host: &mut dyn ServerHost, f: &Frog) {
     let at = v3(f.at.x, f.ground, f.at.z);
     for (id, kind, b) in crate::bodies(host, &f.dimension) {
         let to = v3((b[0][0] + b[1][0]) * 0.5 - at.x, 0.0, (b[0][2] + b[1][2]) * 0.5 - at.z);
-        if id == f.entity || kind.starts_with("alice_dolls:") || crate::passive(&kind) || to.length() > FROG_REACH || b[1][1] < at.y - 1.0 || b[0][1] > at.y + 3.5 {
+        if id == f.entity || kind.starts_with("alice_dolls:") || crate::own_pet(host, id, &kind, f.entity) || to.length() > FROG_REACH || b[1][1] < at.y - 1.0 || b[0][1] > at.y + 3.5 {
             continue;
         }
         let _ = host.hurt_in(&f.dimension, id, FROG_DAMAGE * f.boost, "minecraft:mob_attack", Some(f.entity));

@@ -310,7 +310,8 @@ fn total_xp(level: i32, progress: f32) -> i32 {
     (base + f64::from(progress) * f64::from(next)) as i32
 }
 
-/// Animals and villagers are no spell card's target, as in the original.
+/// Animals and villagers. A player's attacks reach them, but look for something else to go after
+/// first; the danmaku of mobs leaves them be.
 pub(crate) fn passive(kind: &str) -> bool {
     const PASSIVE: [&str; 28] = [
         "cow",
@@ -390,11 +391,29 @@ fn bodies(host: &mut dyn ServerHost, dimension: &str) -> Vec<(u32, String, [[f64
     sdk::entities(host, dimension)
         .into_iter()
         .filter_map(|(id, kind, _)| {
+            // Alive only in name.
+            if kind == "minecraft:armor_stand" {
+                return None;
+            }
             let e = host.entity(id)?;
             host.living(e)?;
             Some((id, kind, e.bounding_box(host)?))
         })
         .collect()
+}
+
+/// Whose tamed animal `id` is.
+pub(crate) fn pet_owner(host: &dyn ServerHost, id: u32, kind: &str) -> Option<u128> {
+    if !passive(kind) {
+        return None;
+    }
+    host.living(host.entity(id)?)?.owner(host)
+}
+
+/// Whether `id` is the tamed animal of the player whose entity is `user`: like their dolls, none of
+/// their attacks touches it.
+pub(crate) fn own_pet(host: &dyn ServerHost, id: u32, kind: &str, user: u32) -> bool {
+    pet_owner(host, id, kind).is_some_and(|o| host.casters().iter().any(|p| p.entity_id as u32 == user && p.uuid == o))
 }
 
 /// Before the owner's UUID, on every doll of Alice Dolls that is theirs.
@@ -425,7 +444,7 @@ fn looked_at(host: &mut dyn ServerHost, p: &Caster) -> Option<u32> {
     let eye = user.pos + v3(0.0, user.eye_height, 0.0);
     bodies(host, &p.dimension)
         .into_iter()
-        .filter(|(id, kind, _)| *id != p.entity_id as u32 && !passive(kind) && !kind.starts_with("alice_dolls:"))
+        .filter(|(id, kind, _)| *id != p.entity_id as u32 && pet_owner(host, *id, kind) != Some(p.uuid) && !kind.starts_with("alice_dolls:"))
         .filter_map(|(id, _, b)| Some((ray_box(eye, user.look(), TARGET_RANGE, grow(b, 0.3))?, id)))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, id)| id)
@@ -439,7 +458,7 @@ fn find_target(host: &mut dyn ServerHost, p: &Caster) -> Option<(u32, V3)> {
     let all = bodies(host, &p.dimension);
     let all: Vec<_> = all
         .into_iter()
-        .filter(|(id, kind, _)| *id != p.entity_id as u32 && !passive(kind) && doll_owner(host, *id, kind) != Some(p.uuid))
+        .filter(|(id, kind, _)| *id != p.entity_id as u32 && pet_owner(host, *id, kind) != Some(p.uuid) && doll_owner(host, *id, kind) != Some(p.uuid))
         .collect();
     let looked_at = all
         .iter()
@@ -447,21 +466,21 @@ fn find_target(host: &mut dyn ServerHost, p: &Caster) -> Option<(u32, V3)> {
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, id, b)| (id, middle(b)));
     looked_at.or_else(|| {
-        // Not one exactly: the nearest to the line of sight within AIM_CONE, of the hostile ones
-        // (no player, and no one's doll).
+        // Not one exactly: the nearest to the line of sight within AIM_CONE (no player, and no one's
+        // doll), an animal or a villager only with nothing else there.
         all.iter()
             .filter(|(_, kind, _)| kind != "minecraft:player" && !kind.starts_with("alice_dolls:"))
-            .filter_map(|(id, _, b)| {
+            .filter_map(|(id, kind, b)| {
                 let to = middle(*b) - eye;
                 let d = to.length();
                 if !(0.5..=TARGET_RANGE).contains(&d) {
                     return None;
                 }
                 let cos = (to.x * look.x + to.y * look.y + to.z * look.z) / d;
-                (cos >= AIM_CONE.cos()).then_some((cos, *id, *b))
+                (cos >= AIM_CONE.cos()).then_some((!passive(kind), cos, *id, *b))
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, id, b)| (id, middle(b)))
+            .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+            .map(|(_, _, id, b)| (id, middle(b)))
     })
 }
 
@@ -645,15 +664,17 @@ impl Server {
         // What reaches a parrying Youmu goes back before it can hit her.
         youmu::parry(&mut w.shots[..moving], &bodies);
 
-        // Everyone's own dolls, by their entity and their owner's: their owner's shots fly through them.
+        // Everyone's own dolls and tamed animals, by their entity and their owner's: their owner's
+        // shots fly through them.
         let own: std::collections::HashSet<(u32, u32)> = bodies
             .iter()
             .filter_map(|(id, kind, _)| {
-                let owner = doll_owner(&*w.host, *id, kind)?;
+                let owner = doll_owner(&*w.host, *id, kind).or_else(|| pet_owner(&*w.host, *id, kind))?;
                 Some((*id, players.iter().find(|p| p.uuid == owner)?.entity_id as u32))
             })
             .collect();
-        // What each hits: living things (never their own user, nor animals and villagers), then blocks.
+        // What each hits: living things (never their own user, nor for a mob's
+        // shots animals and villagers), then blocks.
         for i in 0..moving {
             let s = w.shots[i].clone();
             if s.dead || !s.solid() || sakuya::stuck(&s) || hung.contains(&s.id) {
@@ -668,7 +689,7 @@ impl Server {
                 for (id, kind, b) in &bodies {
                     if *id == s.owner
                         || own.contains(&(*id, s.owner))
-                        || passive(kind)
+                        || (passive(kind) && !s.by_player)
                         || ray_box(start, dir, reach, grow(*b, width)).is_none()
                     {
                         continue;
@@ -705,7 +726,7 @@ impl Server {
                 for (id, kind, b) in &bodies {
                     if *id == s.owner
                         || own.contains(&(*id, s.owner))
-                        || (passive(kind) && !gun::hits_anything(s.id) && !suwako::hits_anything(s.id) && !nue::is_seed(s.id) && !yoshika::touches(s.id, kind))
+                        || (passive(kind) && !s.by_player && !gun::hits_anything(s.id) && !suwako::hits_anything(s.id) && !nue::is_seed(s.id) && !yoshika::touches(s.id, kind))
                         || ray_box(
                             s.prev,
                             dir,
@@ -1985,7 +2006,7 @@ mod tests {
     }
 
     #[test]
-    fn animals_are_never_targets() {
+    fn animals_are_told_apart() {
         assert!(passive("minecraft:cow"));
         assert!(passive("minecraft:villager"));
         assert!(!passive("minecraft:zombie"));
