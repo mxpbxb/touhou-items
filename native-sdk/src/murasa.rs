@@ -1,7 +1,7 @@
 //! Murasa's Anchor (after Suika's gourd flail, but heavier): the attack key throws it, out to the
 //! end of its chain, and calls it back. It bites into whatever block it meets. Use pulls her to it,
 //! faster in water and faster still when it holds a wall or a ceiling. It hits harder in water, and
-//! slows whoever carries it in hand (`items::carried`). Held or thrown, its weight steadies her:
+//! slows whoever carries it in hand (`items::carried`). While it is thrown its weight steadies her:
 //! she takes a little less harm, and no blow moves her.
 
 use std::collections::{HashMap, HashSet};
@@ -82,7 +82,7 @@ const KNOCKBACK_ID: &str = "thkaguyamod:murasa_anchor";
 
 #[derive(Default)]
 struct State {
-    /// Entities with the anchor in hand or thrown.
+    /// Entities whose anchor is thrown.
     steady: HashSet<u32>,
     now: u64,
     hauled: HashSet<u128>,
@@ -349,14 +349,14 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
     steady(host, now);
 }
 
-/// Every few ticks: who has the anchor out, and nothing knocks them back.
+/// Every few ticks: whose anchor is thrown: nothing knocks them back.
 fn steady(host: &mut dyn ServerHost, now: u64) {
     if now % 4 != 0 {
         return;
     }
     let mut on = HashSet::new();
     for p in host.casters() {
-        if p.health > 0.0 && (STATE.lock().is_ok_and(|s| s.out.contains_key(&p.uuid)) || holds(host, &p)) {
+        if p.health > 0.0 && STATE.lock().is_ok_and(|s| s.out.contains_key(&p.uuid)) {
             on.insert(p.entity_id as u32);
         }
     }
