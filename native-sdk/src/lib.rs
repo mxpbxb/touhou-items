@@ -49,7 +49,7 @@ mod yoshika;
 mod bugs;
 mod wriggle;
 mod chen;
-mod dive;
+pub mod dive;
 mod iku;
 mod suwako;
 mod tenshi;
@@ -1389,6 +1389,18 @@ impl mod_api::IPayloadHandler for Dive {
     }
 }
 
+/// The server's word of who swims through the ground.
+struct Swimmers;
+
+impl mod_api::IPayloadHandler for Swimmers {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            dive::receive_swimmers(&bytes.0);
+        }
+        Ok(())
+    }
+}
+
 /// The server's word that this player's empty off hand fires, or no longer does.
 struct ChenMay;
 
@@ -1468,6 +1480,7 @@ impl Hooks for Mod {
             .play_to_client(mod_api::PayloadId(props::PAYLOAD.into()), Some(std::sync::Arc::new(Props)))
             .play_to_client(mod_api::PayloadId(bugs::PAYLOAD.into()), Some(std::sync::Arc::new(Swarms)))
             .play_to_client(mod_api::PayloadId(dive::PAYLOAD.into()), Some(std::sync::Arc::new(Dive)))
+            .play_to_client(mod_api::PayloadId(dive::SWIMMERS.into()), Some(std::sync::Arc::new(Swimmers)))
             .play_to_client(mod_api::PayloadId(chen::MAY.into()), Some(std::sync::Arc::new(ChenMay)))
             .play_to_server(mod_api::PayloadId(chen::CLICK.into()), std::sync::Arc::new(ChenClick));
         let unseen = r.block_key("minecraft:structure_void");

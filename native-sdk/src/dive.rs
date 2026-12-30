@@ -1,9 +1,10 @@
 //! Suwako's swim through the ground (Lunatic tags her while she is at it): the top layer of natural
 //! ground is no wall to her, so she sinks a block into it and goes through it fast, as in water with
 //! Dolphin's Grace. Each side opens the same blocks for itself: the server for its check of her
-//! moves, her own client for the moves. It costs what a broom does at mastery IV.
+//! moves, her own client for the moves. It costs what a broom does at mastery IV. Everyone is told who is at it, and
+//! draws her swimming at the top of the ground (`mixins/turned.rs`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -15,9 +16,10 @@ use crate::vec::{V3, v3};
 
 const TAG: &str = "thkaguyamod.suwako_dive";
 pub const PAYLOAD: &str = "thkaguyamod_native:dive";
+pub const SWIMMERS: &str = "thkaguyamod_native:swimmers";
 /// A tenth of a level for every six seconds she moves.
 const LEVELS: f32 = 0.1 / 120.0;
-const SPEED: f64 = 1.3;
+const SPEED: f64 = 1.0;
 const STEP: f64 = 0.55;
 const STATS: [(&str, &str, f64, AttributeOperation); 2] = [
     ("minecraft:movement_speed", "thkaguyamod:dive_speed", SPEED, AttributeOperation::AddMultipliedTotal),
@@ -90,6 +92,25 @@ struct Dive {
 }
 
 static DIVES: LazyLock<Mutex<HashMap<u128, Dive>>> = LazyLock::new(Default::default);
+/// Who everyone was last told is swimming, and ticks since.
+static TOLD: Mutex<(Vec<u32>, u32)> = Mutex::new((Vec::new(), 0));
+
+/// Tells everyone who swims: as that changes, and now and then for who has just come.
+fn tell_all(host: &mut dyn ServerHost, mut now: Vec<u32>) {
+    now.sort_unstable();
+    {
+        let Ok(mut t) = TOLD.lock() else { return };
+        t.1 += 1;
+        if t.0 == now && (now.is_empty() || t.1 < 20) {
+            return;
+        }
+        *t = (now.clone(), 0);
+    }
+    let bytes = crate::eye::encode_ids(&now);
+    for p in host.players().server_players() {
+        let _ = p.send_payload(host, &mod_api::PayloadId(SWIMMERS.into()), mod_api::PayloadBytes(bytes.clone()));
+    }
+}
 
 fn tell(host: &mut dyn ServerHost, uuid: u128, on: bool) {
     if let Some(p) = host.players().server_players().into_iter().find(|p| p.uuid() == uuid) {
@@ -190,6 +211,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             surface(host, &p);
         }
     }
+    tell_all(host, new.values().filter(|d| d.fast).map(|d| d.entity).collect());
     if let Ok(mut d) = DIVES.lock() {
         *d = new;
     }
@@ -199,7 +221,10 @@ pub fn forget() {
     if let Ok(mut d) = DIVES.lock() {
         d.clear();
     }
-    MINE.store(false, Ordering::Relaxed);
+    if let Ok(mut t) = TOLD.lock() {
+        *t = (Vec::new(), 0);
+    }
+    client_clear();
 }
 
 // ---- On her own client ----
@@ -207,16 +232,59 @@ pub fn forget() {
 static MINE: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 
+/// Who swims, and how far each is into the pose: a tick ago and now.
+#[derive(Default)]
+struct Swim {
+    who: HashSet<u32>,
+    amount: HashMap<u32, (f32, f32)>,
+}
+
+static SWIM: LazyLock<Mutex<Swim>> = LazyLock::new(Default::default);
+/// How far up from her feet she is drawn: she lies half out of the ground.
+const RAISED: f64 = 0.75;
+
+impl Swim {
+    /// As the game's own `updateSwimAmount`.
+    fn tick(&mut self) {
+        for id in &self.who {
+            self.amount.entry(*id).or_default();
+        }
+        for (id, a) in &mut self.amount {
+            a.0 = a.1;
+            a.1 = if self.who.contains(id) { (a.1 + 0.09).min(1.0) } else { (a.1 - 0.09).max(0.0) };
+        }
+        self.amount.retain(|_, a| a.0 > 0.0 || a.1 > 0.0);
+    }
+}
+
+pub fn receive_swimmers(bytes: &[u8]) {
+    if let (Some(ids), Ok(mut s)) = (crate::eye::decode_ids(bytes), SWIM.lock()) {
+        s.who = ids;
+    }
+}
+
+/// For the drawing: each swimmer, how far into the pose a tick ago and now, and how far up for each.
+pub fn swimmers() -> Vec<(u32, [f32; 2], [f64; 2])> {
+    let Ok(s) = SWIM.lock() else { return Vec::new() };
+    s.amount.iter().map(|(id, a)| (*id, [a.0, a.1], [a.0, a.1].map(|a| f64::from(a) * RAISED))).collect()
+}
+
 pub fn receive(bytes: &[u8]) {
     MINE.store(bytes == [1], Ordering::Relaxed);
 }
 
 pub fn client_clear() {
     MINE.store(false, Ordering::Relaxed);
+    if let Ok(mut s) = SWIM.lock() {
+        *s = Default::default();
+    }
 }
 
 /// After her client's tick: the ground open for the next.
 pub fn client_tick(host: &mut dyn ClientHost) {
+    if let Ok(mut s) = SWIM.lock() {
+        s.tick();
+    }
     if MINE.load(Ordering::Relaxed) {
         let Some(e) = host.local_player().map(|p| p.entity()) else { return };
         let (Some(at), Some(level)) = (e.position(&*host), e.level(&*host)) else { return };
@@ -255,6 +323,20 @@ mod tests {
         }
         assert_eq!(within(&open(land, v3(0.5, 63.0, 0.5)), v3(0.5, 63.0, 0.5)), Some(64.0));
         assert_eq!(within(&open(land, v3(0.5, 64.0, 0.5)), v3(0.5, 64.0, 0.5)), None);
+    }
+
+    #[test]
+    fn she_lies_down_and_gets_up_smoothly() {
+        let mut s = Swim { who: HashSet::from([4]), ..Swim::default() };
+        s.tick();
+        assert_eq!(s.amount[&4], (0.0, 0.09));
+        (0..20).for_each(|_| s.tick());
+        assert_eq!(s.amount[&4], (1.0, 1.0));
+        s.who.clear();
+        s.tick();
+        assert!(s.amount[&4].1 < 1.0);
+        (0..20).for_each(|_| s.tick());
+        assert!(s.amount.is_empty());
     }
 
     #[test]
