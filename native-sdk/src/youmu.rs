@@ -51,10 +51,12 @@ const BACK_TICKS: i32 = 80;
 const ARC_DAMAGE: f32 = 2.5;
 const ARC_WAIT: Duration = Duration::from_millis(600);
 const ARC_LEVELS: f32 = 0.02;
+/// An arc asked for too soon after the last comes as soon as it can, within this many ticks.
+const ARC_KEEPS: u64 = 14;
 /// Let go sooner than this, the sword throws its arc; later, it dashes.
-pub const DASH_HELD: i32 = 8;
-/// A dash: five food points, saturation first, and a quarter level, or twice that of VEXP first.
-const DASH_HUNGER: i32 = 40;
+pub const DASH_HELD: i32 = 10;
+/// A dash: three food points, saturation first, as a spear's Lunge III takes, and a quarter level, or twice that of VEXP first.
+const DASH_HUNGER: i32 = 24;
 const DASH_TENTHS: u32 = 5;
 const DASH_LEVELS: f32 = 0.25;
 
@@ -138,6 +140,8 @@ struct State {
     /// Shots turned back since the last tick: by whom, and whose they were.
     turned: Vec<(u32, u32)>,
     ghosts: HashMap<u128, Ghost>,
+    /// Arcs asked for too soon, and until when each is still thrown.
+    arcs: HashMap<u128, u64>,
     /// What the PE paid as the swords were drawn makes of her phantom half's hits.
     boost: HashMap<u128, f32>,
     /// Youmus online by entity id, every player online, and the hits each Youmu has left.
@@ -229,7 +233,7 @@ pub fn used(host: &mut dyn ServerHost, hand: Hand, item: &str, stack: &ItemStack
     if !twin(p.uuid) {
         return off;
     }
-    let opens = {
+    let (opens, fresh) = {
         let Ok(mut s) = STATE.lock() else { return true };
         let now = s.now;
         let a = s.parry.entry(p.uuid).or_default();
@@ -241,13 +245,18 @@ pub fn used(host: &mut dyn ServerHost, hand: Hand, item: &str, stack: &ItemStack
             a.ready = now + PARRY_REST;
             s.open.insert(p.entity_id as u32);
         }
-        opens
+        (opens, !held)
     };
     if opens {
         if let Some(e) = host.entity(p.entity_id as u32) {
             let _ = e.add_tag(host, PARRYING);
         }
         sound(host, &p, "minecraft:item.trident.return", 1.7);
+    }
+    // With both swords out the long one still throws its arc, once for each click.
+    if fresh && item == LONG {
+        let _enchants = crate::enchants::scope(host, &p, item);
+        arc(host, &p);
     }
     true
 }
@@ -278,6 +287,10 @@ pub fn let_go(host: &mut dyn ServerHost, p: &Caster, held: i32) -> Option<f64> {
 /// A weak arc of danmaku. The caller has the sword's enchantments in force.
 fn arc(host: &mut dyn ServerHost, p: &Caster) {
     if !cooled(p.uuid, "youmu_arc", ARC_WAIT) {
+        if let Ok(mut s) = STATE.lock() {
+            let until = s.now + ARC_KEEPS;
+            s.arcs.entry(p.uuid).or_insert(until);
+        }
         return;
     }
     if p.game_mode != 1 && !crate::gun::pay(host, p, ARC_LEVELS) {
@@ -413,6 +426,20 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
             if let Some(id) = t.strip_prefix(PARRIED) {
                 turned.extend(id.parse().ok().map(|id: u32| (me, id)));
                 let _ = e.remove_tag(host, t);
+            }
+        }
+        let waiting = STATE.lock().ok().and_then(|mut s| s.arcs.remove(&p.uuid));
+        if let Some(until) = waiting.filter(|until| now < *until) {
+            let hand = ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Main };
+            if hand.stack(host).is_some_and(|s| crate::moved::id(host, &s) == LONG && !crate::endure::spent(host, &s)) {
+                let _enchants = crate::enchants::scope(host, p, LONG);
+                arc(host, p);
+                // Still too soon: it keeps the time it had.
+                if let Ok(mut s) = STATE.lock()
+                    && let Some(kept) = s.arcs.get_mut(&p.uuid)
+                {
+                    *kept = until;
+                }
             }
         }
         if asked {
