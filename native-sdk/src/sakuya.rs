@@ -30,8 +30,8 @@ const RELOAD: Duration = Duration::from_millis(1500);
 /// Experience a knife costs, in levels (VEXP pays it at double).
 const LEVELS: f32 = 0.02;
 /// The one thrown by aim, and each of a spread.
-const DAMAGE: f32 = 10.0;
-const SPREAD_DAMAGE: f32 = 7.0;
+const DAMAGE: f32 = 7.0;
+const SPREAD_DAMAGE: f32 = 6.0;
 const SPEED: f64 = 1.4;
 /// Ticks one is drawn back before it can be thrown, and how long it stays in a block.
 pub const DRAWN: i32 = 5;
