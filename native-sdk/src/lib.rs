@@ -20,6 +20,7 @@ mod gen_test;
 #[rustfmt::skip]
 #[allow(non_camel_case_types, non_snake_case, unused)]
 mod gen_cards;
+mod glow;
 mod gun;
 pub mod nue;
 mod meiling;
@@ -1728,6 +1729,8 @@ impl Hooks for Mod {
             .play_to_server(mod_api::PayloadId(chen::CLICK.into()), std::sync::Arc::new(ChenClick));
         let unseen = r.block_key("minecraft:structure_void");
         r.block_part(unseen, nue::Unseen);
+        let glow = r.block_key(glow::BLOCK);
+        r.block_part(glow, glow::Fades);
         combo::register(r);
         meiling::register(r);
         props::register(r);
@@ -2050,6 +2053,7 @@ impl Hooks for Mod {
         youmu::forget();
         yoshika::forget();
         wriggle::forget();
+        glow::forget();
         chen::forget();
         ran::forget();
         scan::forget();

@@ -13,6 +13,8 @@
 //! Those that scavenge give her something for each thing she kills. And in every job there is one so
 //! rare that it may come anywhere, and is far better than the rest.
 //!
+//! And she glows in the dark, by herself and with those of hers that shine ([`crate::glow`]).
+//!
 //! No bug is an entity: [`crate::bugs`] draws them.
 
 use std::collections::{HashMap, HashSet};
@@ -138,6 +140,11 @@ fn stays(kind: u8) -> bool {
 /// What a dragonfly caught.
 fn caught(kind: u8) -> bool {
     matches!(kind, bugs::MOSQUITO | bugs::FLY | bugs::GROUND_BEETLE | bugs::BLOOD_MOSQUITO)
+}
+
+/// Those that give light.
+fn shining(kind: u8) -> bool {
+    matches!(kind, bugs::FIREFLY | bugs::FIRE_BEETLE | bugs::NETHER_HAWK)
 }
 
 /// How long one that is of use to her is held before she is fed it.
@@ -963,6 +970,7 @@ pub fn tick(host: &mut dyn ServerHost) {
         s.now += 1;
         s.now
     };
+    let mut shines = Vec::new();
     for p in &casters {
         let me = p.entity_id as u32;
         let tags = host.entity(me).and_then(|e| e.tags(host)).unwrap_or_default();
@@ -1046,6 +1054,10 @@ pub fn tick(host: &mut dyn ServerHost) {
             }
             b.retire(now);
         }
+        if (on(HER_TAG) || on(ALL_TAG)) && !on(OFF_TAG) && p.health > 0.0 && p.game_mode != 3 {
+            let n = STATE.lock().ok().and_then(|s| s.by.get(&p.uuid).map(|b| b.kinds.iter().filter(|k| shining(**k)).count())).unwrap_or(0);
+            shines.push(crate::glow::Shines { uuid: p.uuid, at: p.position, dimension: p.dimension.clone(), level: crate::glow::brightness(n) });
+        }
         for (tag, asked) in [(GATHER_TAG, asked), (FIRE_TAG, fired)] {
             if asked && let Some(e) = host.entity(me) {
                 let _ = e.remove_tag(host, tag);
@@ -1058,6 +1070,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             fire(host, p, now);
         }
     }
+    crate::glow::tick(host, now, &shines);
     let meals = STATE.lock().map(|mut s| std::mem::take(&mut s.meals)).unwrap_or_default();
     let heals = STATE.lock().map(|mut s| std::mem::take(&mut s.heals)).unwrap_or_default();
     for (id, heal) in heals {
