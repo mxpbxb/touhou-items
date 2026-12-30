@@ -2,7 +2,7 @@
 //! them round her itself, so a swarm costs one short message when it changes and no entity.
 //! Bees, butterflies and moths are Forestry's, caterpillars and grubs the game's endermite recoloured, fireflies, cicadas and fire beetles
 //! Twilight Forest's, and flies and mosquitoes Alex's Mobs'. Dragonflies are its blue mosquito with a second pair of wings and no legs
-//! (the crimson one recoloured); [`crate::bug_models`] has the rest of its insects.
+//! (a robber fly is one recoloured); [`crate::bug_models`] has the rest of its insects.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -58,12 +58,16 @@ pub const COCKROACH: u8 = 35;
 pub const LEAFCUTTER_ANT: u8 = 36;
 pub const ANT_QUEEN: u8 = 37;
 pub const GOLDEN_COCKROACH: u8 = 38;
-pub const CRIMSON_DRAGONFLY: u8 = 39;
+pub const ROBBER_FLY: u8 = 39;
+/// The fire beetle, in dark green.
+pub const GROUND_BEETLE: u8 = 40;
+/// The mosquito, with its belly full.
+pub const BLOOD_MOSQUITO: u8 = 41;
 /// Every sort there is.
 #[cfg(test)]
-pub const ALL: [u8; 37] = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39];
+pub const ALL: [u8; 39] = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41];
 
-pub const SPRITES: [&str; 37] = [
+pub const SPRITES: [&str; 39] = [
     "thkaguyamod:entity/bug/firefly",
     "thkaguyamod:entity/bug/honey_bee",
     "thkaguyamod:entity/bug/caterpillar",
@@ -100,7 +104,9 @@ pub const SPRITES: [&str; 37] = [
     "thkaguyamod:entity/bug/leafcutter_ant",
     "thkaguyamod:entity/bug/ant_queen",
     "thkaguyamod:entity/bug/golden_cockroach",
-    "thkaguyamod:entity/bug/crimson_dragonfly",
+    "thkaguyamod:entity/bug/robber_fly",
+    "thkaguyamod:entity/bug/ground_beetle",
+    "thkaguyamod:entity/bug/blood_mosquito",
 ];
 
 fn sprite(kind: u8) -> &'static str {
@@ -110,7 +116,7 @@ fn sprite(kind: u8) -> &'static str {
         26..=27 => usize::from(kind) - 4,
         28..=30 => usize::from(kind) - 4,
         24..=25 => usize::from(kind) + 3,
-        32..=39 => usize::from(kind) - 3,
+        32..=41 => usize::from(kind) - 3,
         _ => 0,
     }]
 }
@@ -292,7 +298,7 @@ const BEE_PIECES: [([f32; 3], [f32; 2], [f64; 3]); 8] = [
 ];
 
 fn crawls(kind: u8) -> bool {
-    matches!(kind, CATERPILLAR | GRUB | FIRE_BEETLE | ICE_BEETLE | CAVE_CENTIPEDE | GAMMAROACH | COCKROACH | LEAFCUTTER_ANT | ANT_QUEEN | GOLDEN_COCKROACH)
+    matches!(kind, CATERPILLAR | GRUB | FIRE_BEETLE | ICE_BEETLE | GROUND_BEETLE | CAVE_CENTIPEDE | GAMMAROACH | COCKROACH | LEAFCUTTER_ANT | ANT_QUEEN | GOLDEN_COCKROACH)
 }
 
 /// The faces of those that have a model of their own.
@@ -369,7 +375,7 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
                 cube(out, tex, tail(7.0, 1.7 + buzz), turned, [8.0, 1.0, 8.0], [20.0, 0.0], sheet, k, argb);
             }
         }
-        FIRE_BEETLE | ICE_BEETLE => {
+        FIRE_BEETLE | ICE_BEETLE | GROUND_BEETLE => {
             let k = 0.016;
             let sheet = [64.0, 32.0];
             let mid = at + u * (4.0 * k);
@@ -420,8 +426,8 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
                 wing(out, tex, place(side, -2.0, -0.5), f, out_way, 3.0 * k, [15.0, 14.0, 19.0, 11.0], sheet, argb);
             }
         }
-        MOSQUITO | DRAGONFLY | CRIMSON_DRAGONFLY => {
-            let dragonfly = kind != MOSQUITO;
+        MOSQUITO | BLOOD_MOSQUITO | DRAGONFLY | ROBBER_FLY => {
+            let dragonfly = matches!(kind, DRAGONFLY | ROBBER_FLY);
             let k = if dragonfly { 0.0125 } else { 0.0085 };
             let sheet = [128.0, 128.0];
             let left = -r;
@@ -431,6 +437,10 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
             cube(out, tex, place(0.0, -0.5, -3.75), axes, [6.0, 6.0, 6.0], [31.0, 65.0], sheet, k, argb);
             cube(out, tex, place(0.0, -0.9, 2.25), axes, [4.0, 4.0, 16.0], [48.0, 83.0], sheet, k, argb);
             cube(out, tex, place(0.0, 0.5, -7.75), axes, [4.0, 4.0, 4.0], [56.0, 65.0], sheet, k, argb);
+            if kind == BLOOD_MOSQUITO {
+                // Full: the belly again, half as big again about its own middle.
+                cube(out, tex, place(0.0, -0.4, 0.25), axes, [4.0, 4.0, 16.0], [48.0, 83.0], sheet, k * 1.5, argb);
+            }
             let beat = (time * if dragonfly { 1.7 } else { 2.6 }).sin();
             // The hind pair of a dragonfly beats against the other.
             for (z, sweep, lift) in [(-0.75, 0.12, 0.1 + 0.4 * beat), (2.5, -0.22, 0.1 - 0.4 * beat)].into_iter().take(1 + usize::from(dragonfly)) {
