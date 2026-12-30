@@ -1,6 +1,6 @@
 //! Meiling's body (Lunatic tags her, and gives her fists their weight):
 //! - With her heart awake and both hands empty, each punch she lands is followed by one with the
-//!   other hand, a little harder than the first was, and she digs left and right, twice as fast.
+//!   other hand, as hard as the first was, and she digs left and right, twice as fast.
 //! - Her stomp (Lunatic's Magic page asks for it with [`STOMP_TAG`]): a wave runs out along the
 //!   ground from her feet, hurts each monster it passes once, less the farther it has come, and
 //!   throws it up and back. Cast in the air, she comes down first.
@@ -22,8 +22,6 @@ const AWAKE_TAG: &str = "gensokyo_flight.heart_awake";
 /// The left hand comes this many ticks after the right, if what it hit is still this near.
 const AFTER: u64 = 4;
 const ARM: f64 = 5.0;
-/// What it does beyond the right.
-const HARDER: f32 = 1.0;
 /// The player's own game reads this too, and swings both hands by it.
 const DIG_ID: &str = "thkaguyamod:left_and_right";
 
@@ -128,7 +126,7 @@ fn left_hands(host: &mut dyn ServerHost, now: u64) {
         if let Ok(mut s) = STATE.lock() {
             s.landing = Some(l.who);
         }
-        let _ = it.hurt(host, "minecraft:player_attack", l.harm + HARDER, Some(her), Some(her));
+        let _ = it.hurt(host, "minecraft:player_attack", l.harm, Some(her), Some(her));
         if let Ok(mut s) = STATE.lock() {
             s.landing = None;
         }

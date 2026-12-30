@@ -41,6 +41,7 @@ mod seiga;
 pub mod seija;
 mod cirno;
 mod signature;
+mod study;
 mod tome;
 mod shot;
 mod torch;
@@ -240,6 +241,64 @@ pub(crate) fn tome_cast(host: &mut dyn ServerHost, player: &Caster, info: &'stat
         time: 0,
         level: 2,
         end: tome::card_end(info.end),
+        target,
+        last_target: None,
+        target_point,
+        card_pos: card_position(&user),
+        card_yaw: user.yaw,
+        power,
+    });
+    CARD_POWER.lock().ok().map(|mut w| w.insert(player.entity_id as u32, power));
+    true
+}
+
+/// Whether `player` has a card going.
+pub(crate) fn declared(player: u128) -> bool {
+    SERVER.lock().is_ok_and(|s| s.casts.iter().any(|c| c.user == player))
+}
+
+/// The card the player with entity id `entity` is casting: its item, name and level.
+pub(crate) fn casting(entity: u32) -> Option<(&'static str, &'static str, i32)> {
+    let s = SERVER.lock().ok()?;
+    s.casts.iter().find(|c| c.user_entity == entity).map(|c| match &c.script {
+        Script::Hand(card, _) => (card.info().item, card.info().name, card.info().need_level),
+        Script::Gen(info, _) => (info.item, info.name, info.need),
+    })
+}
+
+/// The card Touhou Mobs numbers `n`: the original's number, or 1000 more than one of Gensokyo's own
+/// (whose 300s SPELLCARD PLUS uses too).
+pub(crate) fn card_numbered(n: u32) -> Option<(&'static str, &'static str, i32)> {
+    let own = match n {
+        1300 => Some("spell_card_double_spark"),
+        1302 => Some("spell_card_curse_of_dreams_and_reality"),
+        1303 => Some("spell_card_mesh_light_darkness"),
+        300.. => return None,
+        _ => None,
+    };
+    let hand = cards::CARDS.into_iter().map(|c| c.info()).find(|i| own.is_none() && i.number == n).map(|i| (i.item, i.name, i.need_level));
+    hand.or_else(|| gen_info::GEN.iter().find(|g| own.map_or(g.number == n as i32, |o| g.item == o)).map(|g| (g.item, g.name, g.need)))
+}
+
+/// A card Patchouli copied (`study`), cast at full strength and length.
+pub(crate) fn copied_cast(host: &mut dyn ServerHost, player: &Caster, item: &str) -> bool {
+    let id = format!("thkaguyamod:{item}");
+    let Some((_, _, end, script)) = script_of(&id) else { return false };
+    let (target, target_point) = match find_target(host, player) {
+        Some((t, at)) => (Some(t), at),
+        None => (None, ahead(&actor(player))),
+    };
+    let user = actor(player);
+    let power = cardfolk::bonus(host, player.entity_id as u32, &id);
+    let Ok(mut server) = SERVER.lock() else { return false };
+    server.casts.push(Cast {
+        script,
+        user: player.uuid,
+        user_entity: player.entity_id as u32,
+        dimension: player.dimension.clone(),
+        time: 0,
+        level: 2,
+        end,
         target,
         last_target: None,
         target_point,
@@ -1837,6 +1896,7 @@ impl Hooks for Mod {
             iku::tick(host, &mut drawn);
             props::tell(host, &drawn);
         }
+        study::tick(host);
         tome::tick(host);
     }
 
@@ -1917,6 +1977,7 @@ impl Hooks for Mod {
         nue::forget();
         sakuya::forget();
         meiling::forget();
+        study::forget();
         murasa::forget();
         yuyuko::forget();
         wrench::forget();

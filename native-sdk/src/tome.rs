@@ -6,7 +6,7 @@
 //! level (or two of VEXP first);
 //! cards above level 2 also cost health, a heart for each level past 2. Once a card is declared the
 //! book gives no other for 60 seconds; a card runs half its real time, and sneaking never charges. Danmaku enchantments on the book make the high cards likelier
-//! and every card cheaper.
+//! and every card cheaper. A card she copied from an enemy (`study`) comes before a random one.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -26,6 +26,8 @@ pub const ALICE_ITEM: &str = "lunatic:alice_grimoire";
 pub const FIRE_TAG: &str = "thkaguyamod.tome_fire";
 pub const CARD_TAG: &str = "thkaguyamod.tome_card";
 const PE_LEVEL_TAG: &str = "gensokyo_flight.pe_level.";
+/// What her heart holds when full.
+const PE_MAX_TAG: &str = "gensokyo_flight.pe_max.";
 const PE_COST_TAG: &str = "gensokyo_flight.pe_cost.";
 const ENCHANTS: [&str; 4] =
     ["alice_dolls_native:speedy", "alice_dolls_native:enders_ender", "alice_dolls_native:impeding", "alice_dolls_native:powerful"];
@@ -118,11 +120,16 @@ fn card_of(level: i32, roll: f32) -> Option<&'static GenInfo> {
     pool.get(((roll * pool.len() as f32) as usize).min(pool.len() - 1)).copied()
 }
 
-fn pe_now(host: &dyn ServerHost, me: u32) -> i32 {
-    host.entity(me)
-        .and_then(|e| e.tags(host))
-        .and_then(|t| t.iter().find_map(|t| t.strip_prefix(PE_LEVEL_TAG).and_then(|n| n.parse().ok())))
-        .unwrap_or(0)
+fn pe_tag(host: &dyn ServerHost, me: u32, tag: &str) -> Option<i32> {
+    host.entity(me)?.tags(host)?.iter().find_map(|t| t.strip_prefix(tag).and_then(|n| n.parse().ok()))
+}
+
+pub(crate) fn pe_now(host: &dyn ServerHost, me: u32) -> i32 {
+    pe_tag(host, me, PE_LEVEL_TAG).unwrap_or(0)
+}
+
+pub(crate) fn pe_full(host: &dyn ServerHost, me: u32) -> f32 {
+    pe_tag(host, me, PE_MAX_TAG).unwrap_or(60) as f32
 }
 
 fn fire(host: &mut dyn ServerHost, p: &Caster, steps: u32) {
@@ -158,6 +165,13 @@ fn card(host: &mut dyn ServerHost, p: &Caster, stack: &ItemStack) {
         return;
     }
     let levels = enchant_levels(host, stack);
+    if let Some(copy) = crate::study::held(host, p) {
+        if crate::study::cast(host, p, copy, cheaper(levels)) {
+            LAST_CARD.lock().ok().map(|mut l| l.insert(p.uuid, std::time::Instant::now()));
+            crate::endure::wear(host, p, Hand::Main);
+        }
+        return;
+    }
     let need = pick_level(roll(), levels);
     let Some(info) = card_of(need, roll()) else { return };
     let cut = cheaper(levels);
