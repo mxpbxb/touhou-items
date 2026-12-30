@@ -52,6 +52,7 @@ mod vexp_rest;
 mod youmu;
 mod cardfolk;
 mod yoshika;
+mod bug_models;
 mod bugs;
 mod wriggle;
 mod chen;
@@ -1966,6 +1967,7 @@ impl Hooks for Mod {
             seiga::died(host, event.entity, event.kind);
         }
         yoshika::died(host, event.entity);
+        wriggle::fell(host, event.source.causing, event.entity);
         Flow::Continue
     }
 

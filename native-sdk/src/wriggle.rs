@@ -10,6 +10,9 @@
 //! dragonfly gives her a mosquito it caught, or, with none, a fly it has held for long. The rare ones
 //! last longer than the others of their job.
 //!
+//! Those that scavenge give her something for each thing she kills. And in every job there is one so
+//! rare that it may come anywhere, and is far better than the rest.
+//!
 //! No bug is an entity: [`crate::bugs`] draws them.
 
 use std::collections::{HashMap, HashSet};
@@ -78,12 +81,11 @@ const LARDER: usize = 6;
 /// Bleeding from a mosquito, and what a fly leaves, in ticks.
 const BLEEDS: i32 = 3 * 20;
 const HUNGERS: i32 = 10 * 20;
-/// A bee or beetle leaves after this many stings, a dragonfly after feeding her this often.
-const STINGS: u8 = 8;
-const RARE_STINGS: u8 = 16;
-/// How often a rare butterfly goes out in a storm or stops a hit before it is gone; others do once.
-const RARE_USES: u8 = 3;
-const FED: u8 = 3;
+/// One in so many that come is the best of its job.
+const BEST_IN: u32 = 40;
+/// Those that scavenge, wherever she is, and how many of them come to one thing she killed.
+const SCAVENGERS: [u8; 3] = [bugs::COCKROACH, bugs::LEAFCUTTER_ANT, bugs::ANT_QUEEN];
+const AT_ONCE: usize = 3;
 /// Between two mouthfuls.
 const FEEDS: u64 = 20;
 /// How long a fly is held before she is fed it: they are better sent.
@@ -103,17 +105,25 @@ pub enum Job {
     Hunt,
     /// Makes her hits bleed.
     Bleed,
+    /// Gives her something of what she kills.
+    Scavenge,
 }
 
 pub fn job(kind: u8) -> Job {
     use bugs::*;
     match kind {
-        BEE | TROPICAL_BEE | ICY_BEE | SINISTER_BEE | END_BEE | FIRE_BEETLE | ICE_BEETLE => Job::Sting,
-        ATLAS_MOTH | BRIMSTONE_MOTH | GRUB | CATERPILLAR => Job::Guard,
-        DRAGONFLY => Job::Hunt,
+        BEE | TROPICAL_BEE | ICY_BEE | SINISTER_BEE | END_BEE | FIRE_BEETLE | ICE_BEETLE | TARANTULA_HAWK | NETHER_HAWK => Job::Sting,
+        ATLAS_MOTH | BRIMSTONE_MOTH | GRUB | CATERPILLAR | LATTICED_HEATH | CAVE_CENTIPEDE | GAMMAROACH => Job::Guard,
+        COCKROACH | LEAFCUTTER_ANT | ANT_QUEEN | GOLDEN_COCKROACH => Job::Scavenge,
+        DRAGONFLY | CRIMSON_DRAGONFLY => Job::Hunt,
         MOSQUITO => Job::Bleed,
         _ => Job::Shoot,
     }
+}
+
+/// At home anywhere.
+fn stays(kind: u8) -> bool {
+    caught(kind) || super_rare(kind) || matches!(job(kind), Job::Hunt | Job::Scavenge)
 }
 
 /// What a dragonfly caught.
@@ -124,19 +134,50 @@ fn caught(kind: u8) -> bool {
 /// Comes a quarter as often as the others of its job.
 fn rare(kind: u8) -> bool {
     use bugs::*;
-    matches!(kind, SINISTER_BEE | FIRE_BEETLE | ICE_BEETLE | BLUE_MORPHO | POSTMAN | EMERALD_PEACOCK | GOZORA_AZURE)
+    matches!(kind, SINISTER_BEE | FIRE_BEETLE | ICE_BEETLE | BLUE_MORPHO | POSTMAN | EMERALD_PEACOCK | GOZORA_AZURE | TARANTULA_HAWK | CAVE_CENTIPEDE | ANT_QUEEN)
+}
+
+/// The one of its job that hardly ever comes, wherever she is.
+fn best(of: Job) -> Option<u8> {
+    use bugs::*;
+    match of {
+        Job::Sting => Some(NETHER_HAWK),
+        Job::Shoot => Some(BATESIA),
+        Job::Guard => Some(GAMMAROACH),
+        Job::Hunt => Some(CRIMSON_DRAGONFLY),
+        Job::Scavenge => Some(GOLDEN_COCKROACH),
+        Job::Bleed => None,
+    }
+}
+
+fn super_rare(kind: u8) -> bool {
+    best(job(kind)) == Some(kind)
+}
+
+/// How much it can do for her before it is gone: as it is, rare, or the best there is.
+fn lasts(kind: u8) -> u8 {
+    let [plain, rarely, most] = match job(kind) {
+        Job::Sting => [8, 16, 32],
+        Job::Shoot | Job::Guard => [1, 3, 6],
+        Job::Hunt => [3, 3, 8],
+        Job::Scavenge => [5, 10, 20],
+        Job::Bleed => [1; 3],
+    };
+    if super_rare(kind) { most } else if rare(kind) { rarely } else { plain }
 }
 
 /// How much of a hit one stops; those that sting stop none.
 fn stops(kind: u8) -> f32 {
     use bugs::*;
     match kind {
+        GAMMAROACH => 25.0,
+        CAVE_CENTIPEDE => 12.0,
         ATLAS_MOTH => 8.0,
         BRIMSTONE_MOTH => 7.0,
-        GRUB => 6.0,
+        GRUB | LATTICED_HEATH => 6.0,
         CATERPILLAR => 5.0,
         FLY => 0.0,
-        _ if matches!(job(kind), Job::Sting | Job::Hunt | Job::Bleed) => 0.0,
+        _ if matches!(job(kind), Job::Sting | Job::Hunt | Job::Bleed | Job::Scavenge) => 0.0,
         _ => 2.0,
     }
 }
@@ -158,8 +199,20 @@ fn venom(kind: u8) -> &'static [Venom] {
         END_BEE => &[Effect("minecraft:poison", 1, 5 * 20)],
         SINISTER_BEE => &[Effect("minecraft:wither", 1, 4 * 20)],
         FIRE_BEETLE => &[Burns(5 * 20)],
+        TARANTULA_HAWK => &[Effect("minecraft:slowness", 3, 3 * 20), Effect("minecraft:weakness", 0, 5 * 20)],
+        NETHER_HAWK => &[Effect("minecraft:slowness", 5, 3 * 20), Effect("minecraft:wither", 2, 5 * 20), Burns(6 * 20)],
         ICE_BEETLE => &[Freezes(4 * 20), Effect("minecraft:slowness", 2, 4 * 20)],
         _ => &[Effect("minecraft:poison", 0, 4 * 20)],
+    }
+}
+
+/// What the one whose hit it stops gets for it.
+fn bites(kind: u8) -> &'static [Venom] {
+    use Venom::*;
+    match kind {
+        bugs::CAVE_CENTIPEDE => &[Effect("minecraft:poison", 1, 5 * 20)],
+        bugs::GAMMAROACH => &[Effect("minecraft:poison", 2, 8 * 20), Effect("minecraft:weakness", 1, 8 * 20)],
+        _ => &[],
     }
 }
 
@@ -173,6 +226,9 @@ fn boon(kind: u8) -> (f32, f32) {
         BLUE_MORPHO | POSTMAN => (0.06, 0.02),
         EMERALD_PEACOCK => (0.04, 0.04),
         GOZORA_AZURE => (0.03, 0.06),
+        GLASSWING => (0.01, 0.04),
+        ZEBRA_SWALLOW => (0.04, 0.01),
+        BATESIA => (0.12, 0.12),
         _ => (0.0, 0.0),
     }
 }
@@ -199,6 +255,9 @@ fn sent(kind: u8) -> Sent {
         BLUE_MORPHO => (8.0, 1.0, 0, (3, form::CRYSTAL, color::BLUE, 3.0)),
         POSTMAN => (7.0, 0.9, special::IGNITE, (3, form::SCALE, color::RED, 2.5)),
         EMERALD_PEACOCK => (6.0, 0.9, 0, (5, form::RICE, color::GREEN, 2.0)),
+        GLASSWING => (4.0, 1.2, 0, (3, form::CRYSTAL, color::WHITE, 1.5)),
+        ZEBRA_SWALLOW => (5.0, 1.0, 0, (3, form::OVAL, color::WHITE, 2.0)),
+        BATESIA => (12.0, 1.1, 0, (8, form::BUTTERFLY, color::YELLOW, 3.0)),
         GOZORA_AZURE => (6.0, 1.4, 0, (3, form::OVAL, color::AQUA, 2.5)),
         _ => (4.0, 0.9, 0, (2, form::SMALL, color::GREEN, 2.0)),
     };
@@ -270,30 +329,30 @@ pub fn natives(dimension: &str, biome: &str, night: bool) -> &'static [u8] {
     if dimension == "minecraft:the_end" {
         &[END_BEE, SINISTER_BEE, GOZORA_AZURE, FIREFLY, ATLAS_MOTH]
     } else if dimension == "minecraft:the_nether" {
-        &[FIRE_BEETLE, SINISTER_BEE, POSTMAN, FIREFLY, ATLAS_MOTH, BRIMSTONE_MOTH]
+        &[FIRE_BEETLE, SINISTER_BEE, POSTMAN, FIREFLY, ATLAS_MOTH, BRIMSTONE_MOTH, CAVE_CENTIPEDE]
     } else if any(&["lush_caves"]) {
-        &[TROPICAL_BEE, FIREFLY, EMERALD_PEACOCK, GRUB, CATERPILLAR]
+        &[TROPICAL_BEE, FIREFLY, GLASSWING, EMERALD_PEACOCK, GRUB, CATERPILLAR, CAVE_CENTIPEDE]
     } else if any(&["deep_dark", "caves"]) {
-        &[BEE, SINISTER_BEE, FIREFLY, GRUB]
+        &[BEE, SINISTER_BEE, FIREFLY, GRUB, CAVE_CENTIPEDE]
     } else if any(&["swamp"]) {
-        if night { &[BEE, SINISTER_BEE, FIREFLY, GRUB] } else { &[BEE, FIREFLY, EMERALD_PEACOCK, CICADA, GRUB] }
+        if night { &[BEE, SINISTER_BEE, FIREFLY, GRUB, CAVE_CENTIPEDE] } else { &[BEE, FIREFLY, ZEBRA_SWALLOW, EMERALD_PEACOCK, CICADA, GRUB, CAVE_CENTIPEDE] }
     } else if any(&["jungle"]) {
-        if night { &[TROPICAL_BEE, SINISTER_BEE, FIREFLY, ATLAS_MOTH] } else { &[TROPICAL_BEE, MONARCH, BLUE_MORPHO, POSTMAN, EMERALD_PEACOCK, CICADA, CATERPILLAR] }
+        if night { &[TROPICAL_BEE, SINISTER_BEE, TARANTULA_HAWK, FIREFLY, ATLAS_MOTH, CAVE_CENTIPEDE] } else { &[TROPICAL_BEE, TARANTULA_HAWK, GLASSWING, MONARCH, BLUE_MORPHO, POSTMAN, EMERALD_PEACOCK, CICADA, CATERPILLAR] }
     } else if any(&["desert", "badlands", "savanna"]) {
-        if night { &[BEE, FIRE_BEETLE, FIREFLY, BRIMSTONE_MOTH, ATLAS_MOTH] } else { &[BEE, FIRE_BEETLE, MONARCH, CITRUS_SWALLOW, GRUB] }
+        if night { &[BEE, FIRE_BEETLE, TARANTULA_HAWK, FIREFLY, BRIMSTONE_MOTH, ATLAS_MOTH, CAVE_CENTIPEDE] } else { &[BEE, FIRE_BEETLE, TARANTULA_HAWK, MONARCH, CITRUS_SWALLOW, GRUB] }
     } else if any(&["snow", "frozen", "ice", "jagged", "grove"]) && !any(&["cherry"]) {
         &[ICY_BEE, ICE_BEETLE, CABBAGE_WHITE, GOZORA_AZURE, GRUB, ATLAS_MOTH]
     } else if any(&["ocean", "beach", "shore", "river", "stony", "windswept"]) {
-        if night { &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH] } else { &[BEE, CABBAGE_WHITE, GOZORA_AZURE, GRUB] }
+        if night { &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH] } else { &[BEE, CABBAGE_WHITE, GOZORA_AZURE, GRUB, LATTICED_HEATH] }
     } else if any(&["pale_garden"]) {
-        &[BEE, SINISTER_BEE, SPECKLED_WOOD, ATLAS_MOTH]
+        &[BEE, SINISTER_BEE, SPECKLED_WOOD, ATLAS_MOTH, LATTICED_HEATH, CAVE_CENTIPEDE]
     } else if any(&["forest", "taiga"]) && !any(&["flower"]) {
-        if night { &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH] } else { &[BEE, SPECKLED_WOOD, CITRUS_SWALLOW, CICADA, EMERALD_PEACOCK, CATERPILLAR] }
+        if night { &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH, LATTICED_HEATH, CAVE_CENTIPEDE] } else { &[BEE, SPECKLED_WOOD, GLASSWING, CITRUS_SWALLOW, CICADA, EMERALD_PEACOCK, CATERPILLAR] }
     } else if night {
-        &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH]
+        &[BEE, SINISTER_BEE, FIREFLY, BRIMSTONE_MOTH, LATTICED_HEATH, CAVE_CENTIPEDE]
     } else {
         // Plains, meadows, flower forests, cherry groves, and what no list knows.
-        &[BEE, MONARCH, CABBAGE_WHITE, BLUE_MORPHO, CATERPILLAR]
+        &[BEE, MONARCH, CABBAGE_WHITE, ZEBRA_SWALLOW, BLUE_MORPHO, CATERPILLAR, LATTICED_HEATH]
     }
 }
 
@@ -304,8 +363,14 @@ fn dragonflies(dimension: &str, biome: &str) -> bool {
     !matches!(dimension, "minecraft:the_nether" | "minecraft:the_end") && !not.iter().any(|w| b.contains(w))
 }
 
-/// One of `from` with the job `of`, the rare ones less often.
+/// One of `from` with the job `of`, the rare ones less often, and now and then the best there is.
 fn pick(rng: &mut Rng, from: &[u8], of: Job) -> u8 {
+    if let Some(kind) = best(of)
+        && rng.int(BEST_IN) == 0
+    {
+        return kind;
+    }
+    let from = if of == Job::Scavenge { &SCAVENGERS } else { from };
     let weight = |k: u8| if rare(k) { 1 } else { 4 };
     let fit = || from.iter().copied().filter(|k| job(*k) == of);
     let mut left = rng.int(fit().map(weight).sum::<u32>().max(1));
@@ -320,7 +385,7 @@ fn pick(rng: &mut Rng, from: &[u8], of: Job) -> u8 {
 
 /// The next to come: of the job she has the fewest for.
 fn next(rng: &mut Rng, have: &[u8], from: &[u8]) -> u8 {
-    let of = [Job::Shoot, Job::Sting, Job::Guard].into_iter().min_by_key(|j| have.iter().filter(|k| job(**k) == *j).count());
+    let of = [Job::Shoot, Job::Sting, Job::Guard, Job::Scavenge].into_iter().min_by_key(|j| have.iter().filter(|k| job(**k) == *j).count());
     pick(rng, from, of.unwrap_or(Job::Shoot))
 }
 
@@ -335,7 +400,7 @@ impl Bugs {
     /// Bug `i` went out in a storm or stopped a hit: it is gone, a rare one only after some times.
     fn spend(&mut self, i: usize) -> u8 {
         let kind = self.kinds[i];
-        if !(rare(kind) && self.does(i) < RARE_USES) {
+        if self.does(i) >= lasts(kind) {
             self.lose(i);
         }
         kind
@@ -345,8 +410,7 @@ impl Bugs {
     fn retire(&mut self, now: u64) {
         self.dives.retain(|d| now < d.2);
         for i in (0..self.kinds.len()).rev() {
-            let most = if rare(self.kinds[i]) { RARE_STINGS } else { STINGS };
-            let spent = job(self.kinds[i]) == Job::Sting && self.done.get(i).is_some_and(|n| *n >= most);
+            let spent = job(self.kinds[i]) == Job::Sting && self.done.get(i).is_some_and(|n| *n >= lasts(self.kinds[i]));
             if spent && !self.dives.iter().any(|d| usize::from(d.0) == i) {
                 self.lose(i);
             }
@@ -356,13 +420,15 @@ impl Bugs {
     /// One more comes, now and then a dragonfly.
     fn come(&mut self, rng: &mut Rng) {
         let have = self.kinds.iter().filter(|k| job(**k) == Job::Hunt).count();
-        let bug = if self.hunts && have < DRAGONFLIES && rng.int(DRAGONFLY_IN) == 0 { bugs::DRAGONFLY } else { next(rng, &self.kinds, self.natives) };
+        let bug = if self.hunts && have < DRAGONFLIES && rng.int(DRAGONFLY_IN) == 0 { pick(rng, &[bugs::DRAGONFLY], Job::Hunt) } else { next(rng, &self.kinds, self.natives) };
         self.kinds.push(bug);
     }
 
     /// Her dragonflies catch something when it is time, each as often as the others.
     fn hunt(&mut self, now: u64, rng: &mut Rng) {
-        let hunters = self.kinds.iter().filter(|k| job(**k) == Job::Hunt).count() as u64;
+        // A crimson one hunts as two, and brings flies half the time.
+        let crimson = self.kinds.iter().filter(|k| **k == bugs::CRIMSON_DRAGONFLY).count() as u64;
+        let hunters = crimson + self.kinds.iter().filter(|k| job(**k) == Job::Hunt).count() as u64;
         if hunters == 0 {
             self.catch_at = 0;
         } else if self.catch_at == 0 {
@@ -370,7 +436,7 @@ impl Bugs {
         } else if now >= self.catch_at {
             self.catch_at = now + CATCHES / hunters;
             if self.kinds.len() < MOST && self.kinds.iter().filter(|k| caught(**k)).count() < LARDER {
-                let fly = rng.int(FLY_IN) == 0;
+                let fly = rng.int(if crimson > 0 { 2 } else { FLY_IN }) == 0;
                 self.kinds.push(if fly { bugs::FLY } else { bugs::MOSQUITO });
                 if fly {
                     self.flies.push(now);
@@ -382,7 +448,7 @@ impl Bugs {
     /// One of what they caught, given to her: a mosquito, or with none a fly held long enough. What it is
     /// worth.
     fn feed(&mut self, now: u64) -> Option<f32> {
-        if now < self.feed_at || !self.kinds.contains(&bugs::DRAGONFLY) {
+        if now < self.feed_at || !self.kinds.iter().any(|k| job(*k) == Job::Hunt) {
             return None;
         }
         let at = |kind| self.kinds.iter().position(|k| *k == kind);
@@ -392,9 +458,9 @@ impl Bugs {
         self.lose(i);
         self.feed_at = now + FEEDS;
         // The one that has fed her most does it, so they do not all leave at once.
-        let most = (0..self.kinds.len()).filter(|i| self.kinds[*i] == bugs::DRAGONFLY).max_by_key(|i| self.done.get(*i).copied().unwrap_or(0));
+        let most = (0..self.kinds.len()).filter(|i| job(self.kinds[*i]) == Job::Hunt).max_by_key(|i| self.done.get(*i).copied().unwrap_or(0));
         if let Some(i) = most
-            && self.does(i) >= FED
+            && self.does(i) >= lasts(self.kinds[i])
         {
             self.lose(i);
         }
@@ -453,10 +519,12 @@ pub fn guarded(victim: u32, causing: i32, kind: &str, amount: f32) -> f32 {
     }
     let (mut gone, left) = stop(amount, &b.kinds);
     gone.sort_unstable();
+    let mut bitten = Vec::new();
     for i in gone.into_iter().rev() {
-        b.spend(i);
+        bitten.extend(bites(b.spend(i)).iter().map(|v| (causing as u32, *v)));
     }
     b.next = b.next.max(s.now + COMES);
+    s.stings.extend(bitten);
     s.stopped.push(uuid);
     left
 }
@@ -472,6 +540,8 @@ struct Boons {
     burns: bool,
     quick: bool,
     extra: usize,
+    /// A Batesia makes every fourth shot do twice as much.
+    doubles: bool,
 }
 
 fn boons_of(kinds: &[u8]) -> Boons {
@@ -483,6 +553,7 @@ fn boons_of(kinds: &[u8]) -> Boons {
         burns: kinds.contains(&bugs::POSTMAN),
         quick: kinds.contains(&bugs::GOZORA_AZURE),
         extra: (2 * kinds.iter().filter(|k| **k == bugs::EMERALD_PEACOCK).count()).min(MOST_EXTRA),
+        doubles: kinds.contains(&bugs::BATESIA),
     }
 }
 
@@ -519,6 +590,9 @@ fn improve(b: Boons, out: &mut Vec<Shot>, rng: &mut Rng) {
         }
         if b.burns && s.special == 0 && i % 3 == 0 {
             s.special = special::IGNITE;
+        }
+        if b.doubles && i % 4 == 3 {
+            s.damage *= 2.0;
         }
         if b.quick && s.laser == 0 {
             s.motion = s.motion * 1.25;
@@ -576,6 +650,88 @@ pub fn struck(causing: i32, victim: u32, amount: f32) {
         b.does(i);
         s.stings.extend(venom(b.kinds[i]).iter().map(|v| (victim, *v)));
     }
+}
+
+/// What scavengers give her for one kill: health, experience, more bugs, and whether it bursts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Spoils {
+    heals: f32,
+    xp: u32,
+    bugs: u8,
+    bursts: bool,
+}
+
+fn spoils(kind: u8) -> Spoils {
+    match kind {
+        bugs::COCKROACH => Spoils { heals: 2.0, ..Default::default() },
+        bugs::LEAFCUTTER_ANT => Spoils { xp: 5, ..Default::default() },
+        bugs::ANT_QUEEN => Spoils { xp: 5, bugs: 1, ..Default::default() },
+        bugs::GOLDEN_COCKROACH => Spoils { heals: 6.0, xp: 30, bursts: true, ..Default::default() },
+        _ => Spoils::default(),
+    }
+}
+
+impl Bugs {
+    /// Something of hers died: some that scavenge see to it.
+    fn scavenge(&mut self, rng: &mut Rng) -> Vec<u8> {
+        let mut who: Vec<usize> = (0..self.kinds.len()).filter(|i| job(self.kinds[*i]) == Job::Scavenge).collect();
+        if who.is_empty() {
+            return Vec::new();
+        }
+        let first = rng.int(who.len() as u32) as usize;
+        who.rotate_left(first);
+        who.truncate(AT_ONCE);
+        who.sort_unstable();
+        who.into_iter().rev().map(|i| self.spend(i)).collect()
+    }
+}
+
+/// `victim` died by `causing`.
+pub fn fell(host: &mut dyn ServerHost, causing: i32, victim: u32) {
+    if causing <= 0 || causing as u32 == victim {
+        return;
+    }
+    let me = causing as u32;
+    let all = {
+        let Ok(mut s) = STATE.lock() else { return };
+        let s = &mut *s;
+        let Some(b) = s.hers.get(&me).copied().and_then(|id| s.by.get_mut(&id)) else { return };
+        let all: Vec<Spoils> = b.scavenge(&mut s.rng).into_iter().map(spoils).collect();
+        for _ in 0..all.iter().map(|x| x.bugs).sum() {
+            if b.kinds.len() < MOST {
+                b.come(&mut s.rng);
+            }
+        }
+        all
+    };
+    if all.is_empty() {
+        return;
+    }
+    let Some(p) = host.casters().into_iter().find(|p| p.entity_id == causing) else { return };
+    let heals: f32 = all.iter().map(|x| x.heals).sum();
+    if heals > 0.0
+        && let Some(living) = host.entity(me).and_then(|e| host.living(e))
+    {
+        living.heal(host, heals);
+    }
+    let xp: u32 = all.iter().map(|x| x.xp).sum();
+    if xp > 0
+        && let Some(player) = host.player(p.uuid)
+    {
+        player.give_experience_points(host, xp);
+    }
+    if all.iter().any(|x| x.bursts)
+        && let Some(at) = host.entity(victim).and_then(|e| e.position(host)).map(V3::from_array)
+    {
+        crate::fire_now(&p.dimension, me, |f| {
+            for i in 0..12 {
+                let way = angle(30.0 * i as f32, 0.0);
+                let d = shot_full(form::SCALE, crate::items::color::YELLOW, 0.35, 6.0, 0, 30, 0);
+                f.shot(at + v3(0.0, 0.8, 0.0) + way * 0.4, way, 0.0, 0.7, 1.1, 0.03, V3::ZERO, d);
+            }
+        });
+    }
+    sound(host, &p, "minecraft:entity.silverfish.step", 1.4);
 }
 
 /// A shot of hers landed.
@@ -805,7 +961,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 b.natives = live;
                 b.hunts = hunts;
                 // A stranger here goes home, and one that lives here comes.
-                if let Some(i) = b.kinds.iter().position(|k| !live.contains(k) && !caught(*k) && *k != bugs::DRAGONFLY) {
+                if let Some(i) = b.kinds.iter().position(|k| !live.contains(k) && !stays(*k)) {
                     b.kinds[i] = pick(&mut s.rng, live, job(b.kinds[i]));
                     if let Some(n) = b.done.get_mut(i) {
                         *n = 0;
@@ -919,7 +1075,7 @@ mod tests {
     fn each_that_stings_has_a_venom_of_its_own() {
         use bugs::*;
         let all: Vec<u8> = ALL.into_iter().filter(|k| job(*k) == Job::Sting).collect();
-        assert_eq!(all.len(), 7);
+        assert_eq!(all.len(), 9);
         for (i, a) in all.iter().enumerate() {
             assert_eq!(boon(*a), (0.0, 0.0));
             assert!(all[i + 1..].iter().all(|b| venom(*a) != venom(*b)), "{a}");
@@ -940,7 +1096,7 @@ mod tests {
             }
             out
         };
-        assert_eq!(boons_of(&[BEE, CICADA, ATLAS_MOTH]), Boons { power: 1.0, cheaper: 1.0, butterflies: false, burns: false, quick: false, extra: 0 });
+        assert_eq!(boons_of(&[BEE, CICADA, ATLAS_MOTH]), Boons { power: 1.0, cheaper: 1.0, butterflies: false, burns: false, quick: false, extra: 0, doubles: false });
         let most = boons_of(&[POSTMAN; 24]);
         assert!((most.power - 1.4).abs() < 1e-6 && most.cheaper >= 0.6);
         let mut out = volley();
@@ -965,8 +1121,8 @@ mod tests {
             let bug = next(&mut rng, &have, live);
             have.push(bug);
         }
-        for of in [Job::Sting, Job::Shoot, Job::Guard] {
-            assert_eq!(have.iter().filter(|k| job(**k) == of).count(), 8);
+        for of in [Job::Sting, Job::Shoot, Job::Guard, Job::Scavenge] {
+            assert_eq!(have.iter().filter(|k| job(**k) == of).count(), 6);
         }
         let wither = (0..4000).filter(|_| pick(&mut rng, live, Job::Sting) == bugs::SINISTER_BEE).count();
         assert!((600..1000).contains(&wither), "{wither}");
@@ -1020,7 +1176,7 @@ mod tests {
     fn stingers_leave_after_eight_and_dragonflies_after_three() {
         use bugs::*;
         let mut b = swarm(1, vec![MONARCH, BEE, TROPICAL_BEE]);
-        (0..STINGS - 1).for_each(|_| { b.does(1); });
+        (0..7).for_each(|_| { b.does(1); });
         b.retire(5);
         assert_eq!(b.kinds.len(), 3);
         b.does(1);
@@ -1044,22 +1200,53 @@ mod tests {
         let mut b = swarm(1, vec![MONARCH, BLUE_MORPHO, SINISTER_BEE]);
         assert_eq!((b.spend(1), b.spend(0)), (BLUE_MORPHO, MONARCH));
         assert_eq!(b.kinds, [BLUE_MORPHO, SINISTER_BEE]);
-        (0..STINGS).for_each(|_| { b.does(1); });
+        (0..8).for_each(|_| { b.does(1); });
         b.retire(1);
         b.spend(0);
         assert_eq!(b.kinds.len(), 2);
         b.spend(0);
         assert_eq!(b.kinds, [SINISTER_BEE]);
-        (STINGS..RARE_STINGS).for_each(|_| { b.does(0); });
+        (8..16).for_each(|_| { b.does(0); });
         b.retire(1);
         assert!(b.kinds.is_empty());
+    }
+
+    #[test]
+    fn each_job_has_one_that_hardly_ever_comes() {
+        let mut rng = Rng::new(21);
+        let live = natives("minecraft:overworld", "minecraft:plains", true);
+        for of in [Job::Sting, Job::Shoot, Job::Guard, Job::Scavenge, Job::Hunt] {
+            let from: &[u8] = if of == Job::Hunt { &[bugs::DRAGONFLY] } else { live };
+            let n = (0..8000).filter(|_| super_rare(pick(&mut rng, from, of))).count();
+            assert!((130..280).contains(&n), "{of:?} {n}");
+            let k = best(of).unwrap();
+            assert!(job(k) == of && lasts(k) >= 6 && stays(k) && bugs::ALL.contains(&k));
+            // The best of a job outlasts the rare ones, and they the rest.
+            assert!(bugs::ALL.iter().filter(|o| job(**o) == of && **o != k).all(|o| lasts(*o) < lasts(k)));
+        }
+        assert_eq!(stop(20.0, &[bugs::GRUB, bugs::GAMMAROACH]), (vec![1], 0.0));
+        assert!(rare(bugs::CAVE_CENTIPEDE) && !bites(bugs::CAVE_CENTIPEDE).is_empty());
+    }
+
+    #[test]
+    fn scavengers_give_her_something_and_leave_in_the_end() {
+        use bugs::*;
+        let mut rng = Rng::new(2);
+        let mut b = swarm(1, vec![BEE, COCKROACH, LEAFCUTTER_ANT, ANT_QUEEN, GOLDEN_COCKROACH]);
+        for n in 0..20 {
+            assert!(b.scavenge(&mut rng).len() <= AT_ONCE, "{n}");
+        }
+        assert!(!b.kinds.contains(&COCKROACH) && b.kinds.contains(&BEE));
+        (0..20).for_each(|_| { b.scavenge(&mut rng); });
+        assert_eq!(b.kinds, [BEE]);
+        assert!(ALL.iter().all(|k| (spoils(*k) != Spoils::default()) == (job(*k) == Job::Scavenge)));
     }
 
     #[test]
     fn dragonflies_are_somewhat_rare() {
         let mut rng = Rng::new(11);
         let come = |hunts, rng: &mut Rng| {
-            (0..4000).filter(|_| { let mut b = Bugs { hunts, ..swarm(1, vec![]) }; b.come(rng); b.kinds == [bugs::DRAGONFLY] }).count()
+            (0..4000).filter(|_| { let mut b = Bugs { hunts, ..swarm(1, vec![]) }; b.come(rng); job(b.kinds[0]) == Job::Hunt }).count()
         };
         assert!((400..600).contains(&come(true, &mut rng)) && come(false, &mut rng) == 0);
         assert!(dragonflies("minecraft:overworld", "minecraft:swamp") && !dragonflies("minecraft:overworld", "minecraft:desert") && !dragonflies("minecraft:the_nether", ""));
@@ -1092,7 +1279,7 @@ mod tests {
         for biome in ["minecraft:plains", "minecraft:swamp", "minecraft:jungle", "minecraft:snowy_plains", "minecraft:cherry_grove", "x:odd", ""] {
             for night in [false, true] {
                 let n = natives(over, biome, night);
-                assert!(!n.is_empty() && !n.contains(&8) && !n.contains(&9) && n.iter().all(|k| *k <= bugs::ICE_BEETLE));
+                assert!(!n.is_empty() && !n.contains(&8) && !n.contains(&9) && n.iter().all(|k| bugs::ALL.contains(k) && !super_rare(*k)));
                 assert!([Job::Sting, Job::Shoot, Job::Guard].iter().all(|j| n.iter().any(|k| job(*k) == *j)), "{biome} {night}");
             }
         }

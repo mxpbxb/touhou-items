@@ -1,7 +1,8 @@
 //! Wriggle's bugs on the client: the server says who has which (`wriggle`), and each client flies
 //! them round her itself, so a swarm costs one short message when it changes and no entity.
 //! Bees, butterflies and moths are Forestry's, caterpillars and grubs the game's endermite recoloured, fireflies, cicadas and fire beetles
-//! Twilight Forest's, and flies and mosquitoes Alex's Mobs'. Dragonflies are its blue mosquito with a second pair of wings and no legs.
+//! Twilight Forest's, and flies and mosquitoes Alex's Mobs'. Dragonflies are its blue mosquito with a second pair of wings and no legs
+//! (the crimson one recoloured); [`crate::bug_models`] has the rest of its insects.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -43,11 +44,26 @@ pub const FLY: u8 = 23;
 // 24 and 25 would be the colours that pick at random.
 pub const MOSQUITO: u8 = 26;
 pub const DRAGONFLY: u8 = 27;
+pub const TARANTULA_HAWK: u8 = 24;
+pub const NETHER_HAWK: u8 = 25;
+// Sent as shots, so not 24 or 25.
+pub const GLASSWING: u8 = 28;
+pub const ZEBRA_SWALLOW: u8 = 29;
+pub const BATESIA: u8 = 30;
+// From 32 on, none is a shot.
+pub const CAVE_CENTIPEDE: u8 = 32;
+pub const GAMMAROACH: u8 = 33;
+pub const LATTICED_HEATH: u8 = 34;
+pub const COCKROACH: u8 = 35;
+pub const LEAFCUTTER_ANT: u8 = 36;
+pub const ANT_QUEEN: u8 = 37;
+pub const GOLDEN_COCKROACH: u8 = 38;
+pub const CRIMSON_DRAGONFLY: u8 = 39;
 /// Every sort there is.
 #[cfg(test)]
-pub const ALL: [u8; 24] = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27];
+pub const ALL: [u8; 37] = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39];
 
-pub const SPRITES: [&str; 24] = [
+pub const SPRITES: [&str; 37] = [
     "thkaguyamod:entity/bug/firefly",
     "thkaguyamod:entity/bug/honey_bee",
     "thkaguyamod:entity/bug/caterpillar",
@@ -72,6 +88,19 @@ pub const SPRITES: [&str; 24] = [
     "thkaguyamod:entity/bug/fly",
     "thkaguyamod:entity/bug/mosquito",
     "thkaguyamod:entity/bug/dragonfly",
+    "thkaguyamod:entity/bug/glasswing",
+    "thkaguyamod:entity/bug/zebra_swallow",
+    "thkaguyamod:entity/bug/batesia",
+    "thkaguyamod:entity/bug/tarantula_hawk",
+    "thkaguyamod:entity/bug/nether_hawk",
+    "thkaguyamod:entity/bug/cave_centipede",
+    "thkaguyamod:entity/bug/gammaroach",
+    "thkaguyamod:entity/bug/latticed_heath",
+    "thkaguyamod:entity/bug/cockroach",
+    "thkaguyamod:entity/bug/leafcutter_ant",
+    "thkaguyamod:entity/bug/ant_queen",
+    "thkaguyamod:entity/bug/golden_cockroach",
+    "thkaguyamod:entity/bug/crimson_dragonfly",
 ];
 
 fn sprite(kind: u8) -> &'static str {
@@ -79,6 +108,9 @@ fn sprite(kind: u8) -> &'static str {
         0..=7 => usize::from(kind),
         10..=23 => usize::from(kind) - 2,
         26..=27 => usize::from(kind) - 4,
+        28..=30 => usize::from(kind) - 4,
+        24..=25 => usize::from(kind) + 3,
+        32..=39 => usize::from(kind) - 3,
         _ => 0,
     }]
 }
@@ -260,8 +292,24 @@ const BEE_PIECES: [([f32; 3], [f32; 2], [f64; 3]); 8] = [
 ];
 
 fn crawls(kind: u8) -> bool {
-    matches!(kind, CATERPILLAR | GRUB | FIRE_BEETLE | ICE_BEETLE)
+    matches!(kind, CATERPILLAR | GRUB | FIRE_BEETLE | ICE_BEETLE | CAVE_CENTIPEDE | GAMMAROACH | COCKROACH | LEAFCUTTER_ANT | ANT_QUEEN | GOLDEN_COCKROACH)
 }
+
+/// The faces of those that have a model of their own.
+fn model(kind: u8) -> Option<&'static [crate::bug_models::Face]> {
+    use crate::bug_models as m;
+    Some(match kind {
+        TARANTULA_HAWK | NETHER_HAWK => &m::TARANTULA_HAWK,
+        CAVE_CENTIPEDE => &m::CAVE_CENTIPEDE,
+        GAMMAROACH => &m::GAMMAROACH,
+        COCKROACH | GOLDEN_COCKROACH => &m::COCKROACH,
+        LEAFCUTTER_ANT => &m::LEAFCUTTER_ANT,
+        ANT_QUEEN => &m::ANT_QUEEN,
+        _ => return None,
+    })
+}
+/// Where the wings of a hawk are hinged: out from its middle, and up.
+const HAWK_HINGE: [f64; 2] = [0.0114, 0.0878];
 
 /// Draws a bug of `kind` at `at` going `way`; `time` in ticks moves its wings, `shade` is the light on it.
 #[allow(clippy::too_many_arguments)]
@@ -271,6 +319,25 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
     let tex = sprite(kind);
     let axes = frame(way);
     let (f, r, u) = axes;
+    if let Some(faces) = model(kind) {
+        let left = -r;
+        let (s, c) = (0.7 * (time * 1.9).sin()).sin_cos();
+        // Those that walk sway a little as they go.
+        let sway = if crawls(kind) { 0.05 * (time * 0.8).sin() } else { 0.0 };
+        for crate::bug_models::Face(corners, uv, wing) in faces {
+            let at = |i: usize| {
+                let [mut x, mut y, z] = [0, 1, 2].map(|k| f64::from(corners[3 * i + k]));
+                if *wing != 0 {
+                    let side = f64::from(*wing);
+                    let (out_way, high) = (x * side - HAWK_HINGE[0], y - HAWK_HINGE[1]);
+                    (x, y) = ((HAWK_HINGE[0] + out_way * c - high * s) * side, HAWK_HINGE[1] + out_way * s + high * c);
+                }
+                at + left * (x + sway * z) + u * y + f * z
+            };
+            quad(out, tex, [at(0), at(1), at(2), at(3)], *uv, [1.0, 1.0], argb);
+        }
+        return;
+    }
     match kind {
         FIREFLY | CICADA => {
             let k = 0.022;
@@ -353,8 +420,8 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
                 wing(out, tex, place(side, -2.0, -0.5), f, out_way, 3.0 * k, [15.0, 14.0, 19.0, 11.0], sheet, argb);
             }
         }
-        MOSQUITO | DRAGONFLY => {
-            let dragonfly = kind == DRAGONFLY;
+        MOSQUITO | DRAGONFLY | CRIMSON_DRAGONFLY => {
+            let dragonfly = kind != MOSQUITO;
             let k = if dragonfly { 0.0125 } else { 0.0085 };
             let sheet = [128.0, 128.0];
             let left = -r;
