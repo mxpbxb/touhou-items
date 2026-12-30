@@ -15,7 +15,7 @@ use mod_api::{ActiveEffect, Hand, HostTransaction, Identifier, ItemPlace, ItemRe
 use crate::items::{color, cooled, sound};
 use crate::props::Drawn;
 use crate::sdk::{Caster, SpellHost};
-use crate::seiga::{has_tag, hunger, pe_boost};
+use crate::seiga::{has_tag, hunger, spell_boost};
 use crate::shot::{Shot, form, laser, shot_full};
 use crate::vec::{V3, angle, v3};
 use crate::{grow, ray_box};
@@ -506,7 +506,7 @@ fn ghosts(host: &mut dyn ServerHost, casters: &[Caster], now: u64, drawn: &mut V
         g.at = fly(was, to);
         g.way = g.way * 0.6 + (g.at - was) * 0.4;
         if (g.at - mid).length() < wide * 0.5 + 2.0 && g.clock.is_multiple_of(GHOST_EVERY) {
-            let damage = GHOST_DAMAGE * pe_boost(host, g.me);
+            let damage = GHOST_DAMAGE * spell_boost(host, g.me);
             let _ = host.hurt_in(&g.dimension, g.target, damage, "minecraft:mob_attack", Some(g.me));
             if let (Some(l), Some(key)) = (host.living(e), host.effect_key("minecraft:slowness")) {
                 l.add_effect(host, &ActiveEffect::new(key, 40, 1, false, true, true));

@@ -11,7 +11,7 @@ use mod_api::{AttachmentCodec, AttachmentError, AttachmentType, Compound, Holder
 
 use crate::items::{color, sound};
 use crate::sdk::{Caster, SpellHost};
-use crate::seiga::{OWNER_TAG, RAISED_TAG, has_tag, hunger, pay_levels, pe_boost};
+use crate::seiga::{OWNER_TAG, RAISED_TAG, has_tag, hunger, pay_levels, spell_boost};
 use crate::shot::{form, shot_full};
 use crate::vec::{V3, angle, v3};
 
@@ -141,7 +141,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
         hunger(host, p, HUNGER);
     }
     let me = p.entity_id as u32;
-    let damage = DAMAGE * pe_boost(host, me);
+    let damage = DAMAGE * spell_boost(host, me);
     let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0) + angle(p.yaw, p.pitch) * 0.8;
     let ids = crate::fire_now(&p.dimension, me, |f| {
         for i in 0..SHOTS {

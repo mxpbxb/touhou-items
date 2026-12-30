@@ -17,6 +17,10 @@ pub const FIRE_TAG: &str = "thkaguyamod.seiga_fire";
 /// with [`PE_SPEND_TAG`].
 const PE_READY_TAG: &str = "gensokyo_flight.pe_ready";
 const PE_SPEND_TAG: &str = "gensokyo_flight.pe_spend";
+/// Whole PE in the heart, and a price in tenths of PE to take from it.
+const PE_LEVEL_TAG: &str = "gensokyo_flight.pe_level.";
+const PE_COST_TAG: &str = "gensokyo_flight.pe_cost.";
+const SPELL_PE: i32 = 5;
 const AWAKE_TAG: &str = "gensokyo_flight.heart_awake";
 /// What a full charge adds with an awake heart, as Gensokyo Flight's own charge does.
 const AWAKE_CHARGE: f32 = 0.5;
@@ -109,7 +113,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster) {
     if p.game_mode != 1 {
         hunger(host, p, HUNGER.1);
     }
-    let damage = DAMAGE * pe_boost(host, me);
+    let damage = DAMAGE * spell_boost(host, me);
     let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0) + angle(p.yaw, p.pitch) * 0.8;
     let ids = crate::fire_now(&p.dimension, me, |f| {
         for i in 0..SHOTS {
@@ -167,7 +171,7 @@ pub(crate) fn hunger(host: &mut dyn ServerHost, p: &Caster, ticks: i32) {
     }
 }
 
-/// A spell shot's damage factor: 5% more, for 0.5 PE Gensokyo Flight takes, when her heart has it.
+/// A weapon hit's damage factor: 5% more, for 0.5 PE Gensokyo Flight takes, when her heart has it.
 pub(crate) fn pe_boost(host: &mut dyn ServerHost, me: u32) -> f32 {
     if !has_tag(host, me, PE_READY_TAG) {
         return 1.0;
@@ -176,6 +180,20 @@ pub(crate) fn pe_boost(host: &mut dyn ServerHost, me: u32) -> f32 {
         let _ = e.add_tag(host, PE_SPEND_TAG);
     }
     PE_BONUS
+}
+
+/// A spell's damage factor: 5% more, for [`SPELL_PE`] PE, when her heart holds that much.
+pub(crate) fn spell_boost(host: &mut dyn ServerHost, me: u32) -> f32 {
+    let Some(e) = host.entity(me) else { return 1.0 };
+    if !affords(&e.tags(host).unwrap_or_default()) {
+        return 1.0;
+    }
+    let _ = e.add_tag(host, &format!("{PE_COST_TAG}{}", SPELL_PE * 10));
+    PE_BONUS
+}
+
+fn affords(tags: &[String]) -> bool {
+    tags.iter().find_map(|t| t.strip_prefix(PE_LEVEL_TAG)?.parse::<i32>().ok()).is_some_and(|pe| pe >= SPELL_PE)
 }
 
 /// What `share` of a full charge (0 to 1) makes of its damage: more only with an awake heart.
@@ -313,6 +331,13 @@ pub fn spared(victim: u32, causing: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spell_needs_five_pe_for_its_bonus() {
+        let at = |n: i32| [format!("{PE_LEVEL_TAG}{n}")];
+        assert!(!affords(&[]) && !affords(&at(0)) && !affords(&at(4)));
+        assert!(affords(&at(5)) && affords(&at(999)));
+    }
 
     #[test]
     fn an_awake_heart_makes_a_full_charge_half_as_strong_again() {

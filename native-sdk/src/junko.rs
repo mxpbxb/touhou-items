@@ -17,7 +17,7 @@ use crate::items::{color, sound};
 use crate::pattern::Fire;
 use crate::rt::{cross, jnorm};
 use crate::sdk::{Caster, SpellHost};
-use crate::seiga::{hunger, pay_levels, pe_boost};
+use crate::seiga::{hunger, pay_levels, spell_boost};
 use crate::shot::{Shot, form, laser, shot_full};
 use crate::vec::{V3, angle, v3};
 
@@ -469,7 +469,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             if share >= 1.0 || (p.sneaking && !h.sneaking) {
                 let shape = shape_of(h.stored);
                 let (n, each) = packed(count(h.stored, share, with.more));
-                let damage = each * (1.0 + CHARGE_BONUS * share) * pe_boost(host, me);
+                let damage = each * (1.0 + CHARGE_BONUS * share) * spell_boost(host, me);
                 let look = angle(p.yaw, p.pitch);
                 let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0) + look * 0.8;
                 crate::fire_now(&p.dimension, me, |f| purify(f, shape, n, from, look, damage));

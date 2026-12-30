@@ -12,7 +12,7 @@ use mod_api::{EquipmentSlot, Hand, LivingIncomingDamageEvent, ParticleKey, Parti
 
 use crate::items::sound;
 use crate::sdk::{Caster, SpellHost};
-use crate::seiga::{has_tag, hunger, pe_boost};
+use crate::seiga::{has_tag, hunger, spell_boost};
 use crate::vec::{V3, v3};
 
 pub const STOMP_TAG: &str = "thkaguyamod.meiling_stomp";
@@ -131,7 +131,7 @@ fn left_hands(host: &mut dyn ServerHost, now: u64) {
 
 fn stomp(host: &mut dyn ServerHost, p: &Caster) {
     let me = p.entity_id as u32;
-    let boost = pe_boost(host, me);
+    let boost = spell_boost(host, me);
     if let Ok(mut s) = STATE.lock() {
         let middle = V3::from_array(p.position);
         s.waves.push(Wave { who: me, dimension: p.dimension.clone(), middle, run: 0.0, boost, hit: HashSet::new() });

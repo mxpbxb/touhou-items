@@ -9,7 +9,7 @@ use mod_api::{ClientHost, Hand, InteractionKey, InteractionKeyMappingTriggeredEv
 
 use crate::items::{color, sound};
 use crate::sdk::{Caster, SpellHost};
-use crate::seiga::pe_boost;
+use crate::seiga::spell_boost;
 use crate::shot::{form, shot_full};
 use crate::vec::{V3, angle, v3};
 
@@ -75,7 +75,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
         crate::seiga::hunger(host, p, 1);
     }
     let me = p.entity_id as u32;
-    let boost = pe_boost(host, me);
+    let boost = spell_boost(host, me);
     // From her left hand.
     let look = angle(p.yaw, p.pitch);
     let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height) - 0.2, 0.0) + angle(p.yaw - 90.0, 0.0) * 0.3 + look * 0.6;

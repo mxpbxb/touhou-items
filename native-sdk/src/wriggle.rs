@@ -15,7 +15,7 @@ use mod_api::{ActiveEffect, ServerHost, Text};
 use crate::bugs::{self, Swarm};
 use crate::items::sound;
 use crate::sdk::{Caster, SpellHost};
-use crate::seiga::{has_tag, hunger, pay_levels, pe_boost};
+use crate::seiga::{has_tag, hunger, pay_levels, spell_boost};
 use crate::shot::{Shot, form, shot_full, special};
 use crate::vec::{Rng, V3, angle, v3};
 
@@ -539,7 +539,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
         hunger(host, p, FIRE_HUNGER);
     }
     let me = p.entity_id as u32;
-    let boost = pe_boost(host, me);
+    let boost = spell_boost(host, me);
     let gone = STATE
         .lock()
         .ok()
