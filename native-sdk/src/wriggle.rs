@@ -39,8 +39,10 @@ const OFF_TAG: &str = "lunatic.passive_off.wriggle_nightbug";
 /// Lent her passives, or one of her spells, by an operator's command.
 const LENT_TAGS: [&str; 3] = ["lunatic.passive.wriggle_nightbug", "lunatic.lent_spell.gather_bugs", "lunatic.lent_spell.night_bug_storm"];
 
-/// Those that come of themselves, and how often one does.
+/// Those that come of themselves, how many there are at the most with what they catch until she has
+/// called more, and how often one comes.
 const COMPANY: usize = 3;
+const UNCALLED: usize = 4;
 const COMES: u64 = 8 * 20;
 /// The most she can have about her, what a call brings, and how many more with her heart awake, for
 /// so many PE each.
@@ -496,7 +498,9 @@ impl Bugs {
 
     /// Whether there is a place for one more they catch.
     fn has_room(&self) -> bool {
-        self.kinds.len() < MOST && self.kinds.iter().filter(|k| caught(**k)).count() < LARDER
+        let catches = self.kinds.iter().filter(|k| caught(**k)).count();
+        let most = if self.kinds.len() - catches > COMPANY { MOST } else { UNCALLED };
+        self.kinds.len() < most && catches < LARDER
     }
 
     /// What they caught takes its place about her.
@@ -1309,6 +1313,11 @@ mod tests {
         }
         assert_eq!(b.kinds.len(), 1);
         for now in CATCHES + 1..=CATCHES * 20 {
+            b.hunt(now, &mut rng);
+        }
+        assert_eq!(b.kinds.len(), UNCALLED, "no more until she has called some");
+        b.kinds.extend([BEE; COMPANY]);
+        for now in CATCHES * 20 + 1..=CATCHES * 40 {
             b.hunt(now, &mut rng);
         }
         assert_eq!(b.kinds.iter().filter(|k| caught(**k)).count(), LARDER);

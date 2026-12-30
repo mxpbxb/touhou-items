@@ -63,6 +63,7 @@ mod suwako;
 mod tenshi;
 mod ran;
 mod orbs;
+mod nitori;
 mod spark;
 
 use std::collections::{HashMap, HashSet};
@@ -1953,6 +1954,7 @@ impl Hooks for Mod {
             ran::tick(host);
             scan::tick(host);
             orbs::tick(host, &mut drawn);
+            nitori::tick(host);
             spark::tick(host);
             dive::tick(host);
             suwako::tick(host, &mut drawn);
