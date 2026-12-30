@@ -1545,7 +1545,7 @@ impl ItemPart for TouhouItem {
             tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],
             iku::RIBBON => &["Attack: lash out; its end stings most, and the third lash hardest", "Use: wind that bursts where it lands and throws enemies up, and a gust that lifts you"],
             ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes; use again and it bursts at once", "Sneak and use: it flies straight where you look", "They keep after what you last looked at, and find a way round walls"],
-            murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls, for a tenth of a food point a block, saturation first"],
+            murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls, for a twentieth of a food point a block, saturation first"],
             junko::CARD => {
                 event.lines.push((Text::literal(format!("Charges: {} of {}", junko::uses(event.stack.damage()), junko::CARD_USES)), 0xFFC8_C8D4));
                 &["Use: lilies of danmaku that go for what you look at", "Costs 3 levels (VEXP first, at double) and 3 food points", "Experience you pick up recharges it, 20 points a charge; spent, an awake heart gives a use back for 20 PE", "Junko can hold it to charge it further"]

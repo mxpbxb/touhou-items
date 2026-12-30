@@ -42,8 +42,8 @@ const PULL_WET: f64 = 1.5;
 const PULL_WALL: f64 = 1.5;
 const PULL_MOST: f64 = 2.0;
 const NEAR: f64 = 1.7;
-/// Exhaustion a block of being pulled costs: a tenth of a food point, saturation first.
-const PULL_EXHAUSTION: f64 = 0.4;
+/// Exhaustion a block of being pulled costs: a twentieth of a food point, saturation first.
+const PULL_EXHAUSTION: f64 = 0.2;
 /// A held attack key swings again and again: only a swing after a rest is a click.
 const REST: Duration = Duration::from_millis(280);
 
