@@ -70,6 +70,8 @@ struct Gust {
     at: V3,
     seen: u64,
     spent: bool,
+    /// How much further than a plain one it reaches and throws.
+    strong: f64,
 }
 
 #[derive(Default)]
@@ -172,7 +174,20 @@ fn whip(host: &mut dyn ServerHost, p: &Caster, l: &mut Lash) -> (V3, V3) {
     (hand + off, trail)
 }
 
-/// The use key: wind before her, and a gust under her.
+/// How far a held use key has charged the ribbon (Gensokyo Flight says, in tenths), for the wind
+/// alone, or Reisen her gun. The damage it adds is Flight's.
+const CHARGED_TAG: &str = "gensokyo_flight.charged.";
+
+fn tenths(tag: &str) -> Option<f64> {
+    tag.strip_prefix(CHARGED_TAG)?.parse::<u8>().ok().map(|n| f64::from(n.min(10)) / 10.0)
+}
+
+/// How far the weapon in her hands is charged, 0 with none.
+pub(crate) fn charged(host: &dyn ServerHost, me: u32) -> f64 {
+    host.entity(me).and_then(|e| e.tags(host)).and_then(|t| t.iter().find_map(|t| tenths(t))).unwrap_or(0.0)
+}
+
+/// The use key: wind before her, and a gust under her. Held, it throws harder and wider.
 pub fn wind(host: &mut dyn ServerHost, p: &Caster) {
     if !cooled(p.uuid, "iku_wind", Duration::from_millis(1200)) || !pays(host, p, WIND_LEVELS) {
         return;
@@ -180,13 +195,14 @@ pub fn wind(host: &mut dyn ServerHost, p: &Caster) {
     let look = angle(p.yaw, p.pitch);
     let from = eye(p) + look * 0.8;
     let me = p.entity_id as u32;
+    let strong = 1.0 + charged(host, me);
     let ids = crate::fire_now(&p.dimension, me, |f| {
         let d = shot_full(form::WIND, color::AQUA, 0.9, WIND_DAMAGE, 0, WIND_TICKS, 0);
         f.wide(from, look, 0.0, 9999, 1.0, 1.5, 0.03, V3::ZERO, d, 5, 44.0, 0.3, 0.0);
     });
     if let Ok(mut s) = STATE.lock() {
         let now = s.now;
-        s.gusts.extend(ids.into_iter().map(|id| (id, Gust { owner: me, of: now, dimension: p.dimension.clone(), at: from, seen: now, spent: false })));
+        s.gusts.extend(ids.into_iter().map(|id| (id, Gust { owner: me, of: now, dimension: p.dimension.clone(), at: from, seen: now, spent: false, strong })));
     }
     if let Some(e) = host.entity(p.entity_id as u32) {
         let _ = e.reset_fall_distance(host);
@@ -214,14 +230,16 @@ pub fn watch(shots: &[Shot]) {
     }
 }
 
-/// How a burst at `at` throws whose middle is `body`: nothing past its reach, weaker further off.
-fn thrown(at: V3, body: V3) -> Option<V3> {
+/// How a burst at `at`, `strong` times a plain one, throws whose middle is `body`: nothing past its
+/// reach, weaker further off.
+fn thrown(at: V3, body: V3, strong: f64) -> Option<V3> {
     let off = body - at;
     let far = off.length();
-    if far > BURST {
+    let reach = BURST * strong;
+    if far > reach {
         return None;
     }
-    let strong = 1.0 - far / (2.0 * BURST);
+    let strong = strong * (1.0 - far / (2.0 * reach));
     let flat = v3(off.x, 0.0, off.z);
     let away = if flat.length() > 1e-6 { flat.normalize() } else { V3::ZERO };
     Some(away * (THROWS.0 * strong) + v3(0.0, THROWS.1 * strong, 0.0))
@@ -241,7 +259,7 @@ fn burst(host: &mut dyn ServerHost) {
             if id == g.owner || kind.starts_with("alice_dolls:") || crate::own_pet(host, id, &kind, g.owner) {
                 continue;
             }
-            let Some(way) = thrown(g.at, body) else { continue };
+            let Some(way) = thrown(g.at, body, g.strong) else { continue };
             if crate::suwako::stopped(host, &g.dimension, g.at, body).is_some() {
                 continue;
             }
@@ -430,12 +448,16 @@ mod tests {
 
     #[test]
     fn a_burst_throws_up_and_away() {
-        let near = thrown(V3::ZERO, v3(0.5, 0.5, 0.0)).unwrap();
-        let far = thrown(V3::ZERO, v3(2.5, 0.5, 0.0)).unwrap();
+        let near = thrown(V3::ZERO, v3(0.5, 0.5, 0.0), 1.0).unwrap();
+        let far = thrown(V3::ZERO, v3(2.5, 0.5, 0.0), 1.0).unwrap();
         assert!(near.x > 0.5 && near.y > 0.7 && near.z == 0.0);
         assert!(far.x > 0.0 && far.x < near.x && far.y < near.y);
-        assert!(thrown(V3::ZERO, v3(0.0, 1.0, 0.0)).unwrap().y > 0.7);
-        assert_eq!(thrown(V3::ZERO, v3(3.1, 0.0, 0.0)), None);
+        assert!(thrown(V3::ZERO, v3(0.0, 1.0, 0.0), 1.0).unwrap().y > 0.7);
+        assert_eq!(thrown(V3::ZERO, v3(3.1, 0.0, 0.0), 1.0), None);
+        // Charged, it reaches further and throws harder.
+        assert!(thrown(V3::ZERO, v3(3.1, 0.0, 0.0), 1.5).is_some());
+        assert!(thrown(V3::ZERO, v3(0.5, 0.5, 0.0), 1.5).unwrap().y > near.y);
+        assert_eq!((tenths("gensokyo_flight.charged.5"), tenths("other")), (Some(0.5), None));
     }
 
     #[test]

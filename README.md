@@ -53,9 +53,10 @@ Every weapon takes the enchantments a sword takes, at an enchanting table or an 
   dusts and notes, and Grimoire of Alice's masks (each gives an effect once you are levelled up
   enough), shields, foods and materials. The Fire-Rat Robe keeps you from burning, the Kappa Cap
   lets you breathe underwater.
-- **The 3rd Eye**, an ender pearl surrounded by redstone, goes in the belt slot of
-  [Curios Horizon](https://playhorizon.dev/mods/curios_horizon). While you wear it nobody's locator bar
-  shows you, and your deaths aren't told in chat.
+- **The 3rd Eye**, an ender pearl surrounded by redstone, fires one orb of danmaku. Where it strikes,
+  a scan shows you enemies and chests within 24 blocks and ores within 16, through walls, for 10 seconds.
+  Closed, it goes in the belt slot of [Curios Horizon](https://playhorizon.dev/mods/curios_horizon): while
+  you wear it nobody's locator bar shows you, and your deaths aren't told in chat.
 - **Koishi's Eye**: the 3rd Eye's old purple art, as an item of its own. It has no recipe and does nothing. The 3rd Eye is red now.
 - **Blocks:** the danmaku and laser crafting tables, the divine spirits, Grimoire of Alice's blocks
   and the Onbashira pillar, and Journey To Gensokyo's ores: gensokium in the Overworld, makaiium in

@@ -3,6 +3,8 @@
 //! holds few shots and gets them back by itself, one every few seconds, wherever it is carried.
 //! It runs dry rather than breaking. Its enchantments:
 //!
+//! Through its scope (`scope`) its shots are smaller, stronger and go further.
+//!
 //! - Quick Charge: fires sooner after each shot.
 //! - Multishot: two more bullets.
 //! - Piercing: each level a quarter more damage.
@@ -125,7 +127,7 @@ fn held(host: &mut dyn ServerHost, p: &Caster) -> Option<(Hand, ItemStack)> {
     })
 }
 
-fn is_reisen(host: &dyn ServerHost, me: u32) -> bool {
+pub fn is_reisen(host: &dyn ServerHost, me: u32) -> bool {
     host.entity(me).and_then(|e| e.tags(host)).is_some_and(|t| t.iter().any(|t| t == REISEN_TAG))
 }
 
@@ -155,10 +157,18 @@ pub fn fire(host: &mut dyn ServerHost, p: &Caster, from: V3, look: V3, me: u32) 
         }
         return;
     }
+    let scoped = hand == Hand::Main && crate::scope::scoped(p.uuid);
+    let (size, damage, life) = if scoped {
+        // Flight's full charge is a half more, five of the tenths it tells.
+        let charge = crate::iku::charged(host, me) as f32 * 2.0;
+        (0.35 * crate::scope::SIZE, damage * crate::scope::harder(charge), crate::scope::LIFE)
+    } else {
+        (0.35, damage, 40)
+    };
     let _enchants = crate::enchants::scope(host, p, GUN);
     let ids = fire_now(&p.dimension, me, |f| {
         for i in 0..bullets {
-            let d = shot_full(form::RICE, color::RED, 0.35, damage, i as i32 * 2, 40, 0);
+            let d = shot_full(form::RICE, color::RED, size, damage, i as i32 * 2, life, 0);
             f.shot(from, look, 0.0, 2.2, 2.6, 0.0, V3::ZERO, d);
         }
     });

@@ -28,6 +28,13 @@ helper = "src/mixins/rolled.rs"
 bindings = [{ name = "value", ty = "glam::Mat4", value = "$value" }]
 
 [[native.mixin]]
+id = "longer-zoom"
+kind = "RETURN"
+target = "horizon_client::game::extras::Game::zoom_turn_scale"
+helper = "src/mixins/longer-zoom.rs"
+bindings = [{ name = "value", ty = "f64", value = "$value" }]
+
+[[native.mixin]]
 id = "turned-over-look"
 kind = "HEAD"
 cancellable = true

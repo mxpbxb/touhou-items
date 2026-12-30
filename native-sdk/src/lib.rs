@@ -22,6 +22,7 @@ mod gen_test;
 mod gen_cards;
 mod glow;
 mod gun;
+pub mod scope;
 pub mod nue;
 mod meiling;
 mod murasa;
@@ -1542,6 +1543,7 @@ impl ItemPart for TouhouItem {
             "lunatic:roukanken" => &["Use and let go at once: a weak arc of danmaku", "Hold and let go: dash, for a quarter level (VEXP first, at double) and 3 food points, saturation first", "Two Swords: use to parry, with no danmaku; your phantom half comes only while you hold this"],
             "lunatic:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
             "thkaguyamod:third_eye" => &["Use: an orb of danmaku", "Where it strikes, a scan shows enemies and chests within 24 blocks and ores within 16, through walls, for 10 seconds"],
+            gun::GUN => &["Use: fire, and hold to charge with an awake heart", "Hold attack: look through its scope; scoped shots hit a tenth harder and fly further"],
             suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],
             sakuya::KNIVES => &["Hold use and let go: throw a knife that flies where you look, 7 damage, or 8 after a second", "Attack: throw four in a spread"],
             tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],
@@ -1658,6 +1660,30 @@ impl mod_api::IPayloadHandler for ChenClick {
     }
 }
 
+/// The server's word of whose eyes this player has.
+struct Sight;
+
+impl mod_api::IPayloadHandler for Sight {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            scope::receive(&bytes.0);
+        }
+        Ok(())
+    }
+}
+
+/// A client's word that it looks through the gun's scope, or no more.
+struct Scoping;
+
+impl mod_api::IPayloadHandler for Scoping {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if let Ok(player) = context.player() {
+            scope::asked(player.uuid(), &bytes.0);
+        }
+        Ok(())
+    }
+}
+
 /// The server's word of who wears a Closed 3rd Eye.
 struct EyeWearers;
 
@@ -1728,6 +1754,8 @@ impl Hooks for Mod {
             .play_to_client(mod_api::PayloadId(dive::PAYLOAD.into()), Some(std::sync::Arc::new(Dive)))
             .play_to_client(mod_api::PayloadId(dive::SWIMMERS.into()), Some(std::sync::Arc::new(Swimmers)))
             .play_to_client(mod_api::PayloadId(chen::MAY.into()), Some(std::sync::Arc::new(ChenMay)))
+            .play_to_client(mod_api::PayloadId(scope::SIGHT.into()), Some(std::sync::Arc::new(Sight)))
+            .play_to_server(mod_api::PayloadId(scope::SCOPE.into()), std::sync::Arc::new(Scoping))
             .play_to_server(mod_api::PayloadId(chen::CLICK.into()), std::sync::Arc::new(ChenClick));
         let unseen = r.block_key("minecraft:structure_void");
         r.block_part(unseen, nue::Unseen);
@@ -1814,8 +1842,29 @@ impl Hooks for Mod {
     fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut mod_api::InteractionKeyMappingTriggeredEvent) -> Flow {
         if !event.cancelled {
             chen::clicked(host, event);
+            if scope::clicked(host, event) {
+                return Flow::Cancel;
+            }
         }
         Flow::Continue
+    }
+
+    /// Reisen's scope comes before the Zoom mod.
+    #[listener(priority = 1000)]
+    fn zoom(&self, host: &dyn ClientHost, _: &mut mod_api::ZoomEvent) -> Option<mod_api::Zoom> {
+        scope::zoom(host)
+    }
+
+    fn compute_fov(&self, host: &dyn ClientHost, event: &mut mod_api::ComputeFovEvent) {
+        event.degrees = scope::view(host, event.degrees);
+    }
+
+    fn gui_layer_pre(&self, host: &dyn ClientHost, event: &mut mod_api::GuiLayerPreEvent<'_>) -> Flow {
+        if scope::hides(host, event.layer) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn render_gui_post(&self, host: &dyn ClientHost, event: &mut mod_api::RenderGuiPostEvent<'_>) {
+        scope::draw(host, &mut *event.draw);
     }
 
     /// Seija turned over has her eyes where her head is.
@@ -1838,6 +1887,7 @@ impl Hooks for Mod {
         dive::client_tick(host);
         seija::client_tick(host);
         scan::client_tick(host);
+        scope::client_tick(host);
         orbs::client_tick(host);
         if let Ok(mut shots) = CLIENT.lock() {
             shots.retain(|_, s| s.step());
@@ -1853,6 +1903,7 @@ impl Hooks for Mod {
         props::clear();
         bugs::clear();
         chen::client_clear();
+        scope::client_clear();
         dive::client_clear();
         seija::client_clear();
         scan::clear();
@@ -1952,6 +2003,7 @@ impl Hooks for Mod {
             yoshika::tick(host);
             wriggle::tick(host);
             chen::tick(host);
+            scope::tick(host);
             ran::tick(host);
             scan::tick(host);
             orbs::tick(host, &mut drawn);
@@ -2059,6 +2111,7 @@ impl Hooks for Mod {
         wriggle::forget();
         glow::forget();
         chen::forget();
+        scope::forget();
         ran::forget();
         scan::forget();
         orbs::forget();
