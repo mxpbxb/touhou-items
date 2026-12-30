@@ -41,11 +41,11 @@ pub const LAVA_TAG: &str = "thkaguyamod.tenshi_lava";
 pub const RISE_TAG: &str = "thkaguyamod.koakuma_fire";
 const TAGS: [&str; 12] = [RISE_TAG, FROG_TAG, LAVA_TAG, TENKO_TAG, BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
 
-/// A cast costs a level of experience (VEXP first, at double) and a food point.
-const TENTHS: u32 = 20;
-const LEVELS: f32 = 1.0;
+/// A cast costs two fifths of a level of experience (VEXP first, at double) and a food point.
+const TENTHS: u32 = 8;
+const LEVELS: f32 = 0.4;
 const HUNGER: i32 = 8;
-const RECHARGE: u64 = 8 * 20;
+const RECHARGE: u64 = 15 * 20;
 
 const BARRIER_DAMAGE: f32 = 4.0;
 const MEISTER_DAMAGE: f32 = 7.0;

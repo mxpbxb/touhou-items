@@ -228,11 +228,11 @@ const HELD_TAG: &str = "thkaguyamod.time_stopped";
 /// On her while time is stopped.
 const HALTS_TAG: &str = "thkaguyamod.time_halts";
 const STOP_TICKS: u64 = 5 * 20;
-const RECHARGE: u64 = 30 * 20;
+const RECHARGE: u64 = 45 * 20;
 pub const REACH: f64 = 16.0;
-/// A level of experience (VEXP first, at double) and a food point.
-const TIME_TENTHS: u32 = 20;
-const TIME_LEVELS: f32 = 1.0;
+/// Two fifths of a level of experience (VEXP first, at double) and a food point.
+const TIME_TENTHS: u32 = 8;
+const TIME_LEVELS: f32 = 0.4;
 const TIME_HUNGER: i32 = 8;
 
 struct Stop {

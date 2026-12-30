@@ -36,10 +36,10 @@ const BOMB_REST: i32 = 100;
 /// The bomb's beam and the spell's: how long each lasts, what a hit does, and the PE it takes.
 const BOMB_BEAM: (u64, f32, i32) = (40, 8.0, 5);
 const SPELL_BEAM: (u64, f32, i32) = (70, 11.0, 10);
-const TENTHS: u32 = 20;
-const LEVELS: f32 = 1.0;
+const TENTHS: u32 = 8;
+const LEVELS: f32 = 0.4;
 const HUNGER: i32 = 8;
-const REST: u64 = 20 * 20;
+const REST: u64 = 30 * 20;
 const LONG: f64 = 40.0;
 const WIDE: f32 = 0.8;
 const TRAIL_DAMAGE: f32 = 3.0;

@@ -34,9 +34,9 @@ const STEAL_TICKS: u64 = 15 * 20;
 const STEAL_REST: u64 = 60 * 20;
 /// Two food points, saturation first.
 const STEAL_HUNGER: i32 = 16;
-/// A level of experience, or two of VEXP first.
-const PURIFY_TENTHS: u32 = 20;
-const PURIFY_LEVELS: f32 = 1.0;
+/// Two fifths of a level of experience, or twice that of VEXP first.
+const PURIFY_TENTHS: u32 = 8;
+const PURIFY_LEVELS: f32 = 0.4;
 const PURIFY_HUNGER: i32 = 8;
 const DAMAGE: f32 = 10.0;
 /// She holds this much at the most.

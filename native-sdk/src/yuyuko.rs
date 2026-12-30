@@ -38,7 +38,9 @@ const RECHARGE: u64 = 120 * 20;
 const REACH: f64 = 16.0;
 /// What all her danmaku is multiplied by near it.
 const BLOOM: f32 = 1.5;
-const TREE_TENTHS: u32 = 40;
+/// Two fifths of a level of experience, or four times that of VEXP first.
+const TREE_TENTHS: u32 = 16;
+const TREE_LEVELS: f32 = 0.4;
 const TREE_HUNGER: i32 = 16;
 
 struct Tree {
@@ -190,7 +192,7 @@ fn call_tree(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     });
     let y = ground.map_or(p.position[1], |h| h.location[1]);
     let at = v3(ahead.x.floor(), (y + 0.001).floor(), ahead.z.floor());
-    if !pay_levels(host, p, TREE_TENTHS, 1.0) {
+    if !pay_levels(host, p, TREE_TENTHS, TREE_LEVELS) {
         host.action_bar(p.uuid, Text::literal("Needs experience or VEXP"));
         return;
     }

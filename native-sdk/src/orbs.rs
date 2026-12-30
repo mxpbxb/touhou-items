@@ -1,5 +1,6 @@
-//! Reimu's yin-yang orbs, Touhou Mobs' own: while her heart is awake four of them circle her, and
-//! every blow that lands on her makes them stronger. The Purification Rod sends them out at whatever
+//! Reimu's yin-yang orbs: while her heart is awake four of them circle her, and
+//! every blow that lands on her makes them stronger, as do power items ([`POWER_TAG`], from
+//! Lunatic, for Arcadian Dream's). The Purification Rod sends them out at whatever
 //! is before her, hard and dear (Lunatic asks with [`ROD_TAG`], and may while [`READY_TAG`] is on
 //! her); her spell sends them out with its danmaku, weaker ([`FIRE_TAG`]). They come back after a
 //! while with what they had gathered spent.
@@ -7,9 +8,9 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use mod_api::{ClientHost, ServerHost, Text};
+use mod_api::{ClientHost, PipelineQuad, ServerHost, Text};
 
-use crate::bugs::{Batch, cube, shade};
+use crate::bugs::{Batch, shade};
 use crate::items::{color, sound};
 use crate::props::{Drawn, Thing};
 use crate::sdk::{Caster, SpellHost};
@@ -19,6 +20,8 @@ use crate::vec::{V3, angle, v3};
 
 pub const FIRE_TAG: &str = "thkaguyamod.reimu_fire";
 pub const ROD_TAG: &str = "thkaguyamod.reimu_rod";
+/// With how much after it.
+const POWER_TAG: &str = "thkaguyamod.orb_power.";
 pub const READY_TAG: &str = "thkaguyamod.orbs_ready";
 /// Hers by being her, by having everyone's passives, or lent.
 const HER_TAGS: [&str; 3] = ["lunatic.character.Hakurei_Reimu", "lunatic.all_characters", "lunatic.passive.hakurei_reimu"];
@@ -42,10 +45,10 @@ const ROD_LEVELS: f32 = 0.25;
 /// By the spell.
 const SPELL_DAMAGE: f32 = 5.0;
 const SPELL_EACH: f32 = 0.5;
-const SPELL_TENTHS: u32 = 20;
-const SPELL_LEVELS: f32 = 1.0;
+const SPELL_TENTHS: u32 = 8;
+const SPELL_LEVELS: f32 = 0.4;
 const SPELL_HUNGER: i32 = 8;
-const SPELL_REST: u64 = 8 * 20;
+const SPELL_REST: u64 = 15 * 20;
 const AMULET_DAMAGE: f32 = 4.0;
 
 #[derive(Default)]
@@ -82,6 +85,15 @@ pub fn struck(victim: u32) {
     {
         h.struck = now.max(1);
         h.power = (h.power + 1).min(MOST);
+    }
+}
+
+/// A power item used: `more` gathered at once, as that many blows would.
+pub fn empower(player: u128, more: u8) {
+    if let Ok(mut s) = STATE.lock()
+        && let Some(h) = s.by.get_mut(&player)
+    {
+        h.power = h.power.saturating_add(more).min(MOST);
     }
 }
 
@@ -200,6 +212,12 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
         let Some(e) = host.entity(me) else { continue };
         let tags = e.tags(host).unwrap_or_default();
         let on = |tag: &str| tags.iter().any(|t| t == tag);
+        for t in tags.iter() {
+            if let Some(more) = t.strip_prefix(POWER_TAG) {
+                let _ = e.remove_tag(host, t);
+                empower(p.uuid, more.parse().unwrap_or(0));
+            }
+        }
         let awake = on(AWAKE_TAG);
         let has = awake && !on(OFF_TAG) && HER_TAGS.iter().any(|t| on(t)) && p.health > 0.0 && p.game_mode != 3;
         let (circling, power, news) = {
@@ -250,64 +268,10 @@ pub fn forget() {
 
 // ---- On the client ----
 
-pub const SPRITE: &str = "thkaguyamod:entity/orb/yin_yang_orb";
-const SHEET: [f32; 2] = [96.0, 72.0];
-
-/// The boxes of Touhou Mobs' orb (`ModelYin_yang_orb_Yukari`), each 20 by 4 by 4 about its middle:
-/// its turn about each axis and its place on the sheet.
-const BOXES: [([f64; 3], [f32; 2]); 51] = [
-    ([0.0, 0.0, 0.0], [0.0, 0.0]),
-    ([0.0, 0.3925, 0.0], [0.0, 0.0]),
-    ([0.0, 0.785, 0.0], [0.0, 0.0]),
-    ([0.0, 1.1775, 0.0], [48.0, 0.0]),
-    ([0.0, 1.57, 0.0], [0.0, 8.0]),
-    ([0.0, 1.9625, 0.0], [48.0, 8.0]),
-    ([0.0, 5.495, 0.0], [0.0, 0.0]),
-    ([0.0, 5.8875, 0.0], [0.0, 0.0]),
-    ([0.0, 0.0, 0.3925], [0.0, 0.0]),
-    ([0.0, 0.0, 0.785], [0.0, 0.0]),
-    ([0.0, 0.0, 1.1775], [0.0, 0.0]),
-    ([0.0, 0.0, 1.57], [0.0, 16.0]),
-    ([0.0, 0.0, 5.1025], [0.0, 0.0]),
-    ([0.0, 0.0, 5.495], [0.0, 0.0]),
-    ([0.0, 0.0, 5.8875], [0.0, 0.0]),
-    ([0.0, 1.1775, 1.57], [0.0, 0.0]),
-    ([0.0, 0.785, 1.57], [48.0, 16.0]),
-    ([0.0, 0.3925, 1.57], [0.0, 24.0]),
-    ([0.0, -0.3925, 1.57], [48.0, 24.0]),
-    ([0.0, -0.785, 1.57], [48.0, 16.0]),
-    ([0.0, -1.1775, 1.57], [0.0, 0.0]),
-    ([-0.74, 2.12, -0.82], [0.0, 0.0]),
-    ([0.82, -2.12, 0.82], [0.0, 32.0]),
-    ([-0.82, 2.12, 0.82], [0.0, 32.0]),
-    ([-0.82, -2.12, -0.82], [0.0, 0.0]),
-    ([-0.46, 2.445, -0.48], [48.0, 32.0]),
-    ([0.36, 2.42, 0.52], [0.0, 32.0]),
-    ([0.46, -2.445, -0.48], [0.0, 40.0]),
-    ([-0.38, -2.43, 0.52], [0.0, 32.0]),
-    ([-0.15, -0.367, 0.41], [0.0, 0.0]),
-    ([0.15, 0.367, 0.41], [0.0, 0.0]),
-    ([0.15, -0.367, -0.41], [0.0, 0.0]),
-    ([-0.15, 0.367, -0.41], [0.0, 0.0]),
-    ([0.67, -0.57, -0.95], [48.0, 40.0]),
-    ([-0.67, 0.57, -0.95], [0.0, 48.0]),
-    ([0.96, -0.52, 0.94], [0.0, 0.0]),
-    ([-0.96, 0.52, 0.94], [0.0, 0.0]),
-    ([1.29, -0.3, 0.82], [0.0, 0.0]),
-    ([-1.29, 0.3, 0.82], [0.0, 0.0]),
-    ([0.36, -0.71, 1.04], [0.0, 0.0]),
-    ([-0.36, 0.71, 1.04], [0.0, 0.0]),
-    ([-1.0, -0.25, -0.7], [0.0, 0.0]),
-    ([1.0, 0.25, -0.7], [0.0, 0.0]),
-    ([-0.36, -0.711, -1.043], [48.0, 48.0]),
-    ([0.36, 0.711, -1.043], [0.0, 64.0]),
-    ([-0.15, -0.358, -1.15], [0.0, 56.0]),
-    ([0.15, 0.358, -1.15], [48.0, 56.0]),
-    ([0.15, -0.358, 1.15], [0.0, 0.0]),
-    ([-0.15, 0.358, 1.15], [0.0, 0.0]),
-    ([0.0, 0.08, 5.495], [48.0, 64.0]),
-    ([0.0, -0.08, 5.495], [48.0, 64.0]),
-];
+pub const SPRITE: &str = "thkaguyamod:entity/orb/yin_yang_ball";
+/// Faces from its top to its bottom, and round it.
+const DOWN: usize = 8;
+const ROUND: usize = 16;
 
 /// Each orb's owner, and where they were a tick ago and are.
 #[derive(Default)]
@@ -349,21 +313,35 @@ fn turned([x, y, z]: [f64; 3], p: V3) -> V3 {
     v3(p.x * c - p.y * s, p.x * s + p.y * c, p.z)
 }
 
-/// Each box's front, right and up as the model has them, and its place on the sheet.
-static LAID: LazyLock<Vec<([V3; 3], [f32; 2])>> = LazyLock::new(|| {
-    let ways = [v3(0.0, 0.0, -1.0), v3(1.0, 0.0, 0.0), v3(0.0, -1.0, 0.0)];
-    BOXES.iter().map(|(turn, uv)| (ways.map(|w| turned(*turn, w)), *uv)).collect()
+/// A ball of radius 1: each face's corners from its middle, and where they are on its picture, which
+/// is Touhou Mobs' orb as it looks from outside, laid out once round and top to bottom. (Its own 51
+/// crossed bars smear: they lie in one another, and the game draws them in no order.)
+static BALL: LazyLock<Vec<([V3; 4], [[f32; 2]; 4])>> = LazyLock::new(|| {
+    use std::f64::consts::{PI, TAU};
+    let corner = |down: usize, step: usize| {
+        let (v, u) = (down as f64 / DOWN as f64, step as f64 / ROUND as f64);
+        let ((s, c), (z, x)) = ((PI * v).sin_cos(), (TAU * u).sin_cos());
+        (v3(x * s, c, z * s), [u as f32, v as f32])
+    };
+    let mut faces = Vec::with_capacity(DOWN * ROUND);
+    for down in 0..DOWN {
+        for step in 0..ROUND {
+            let c = [corner(down, step + 1), corner(down + 1, step + 1), corner(down + 1, step), corner(down, step)];
+            faces.push((c.map(|c| c.0), c.map(|c| c.1)));
+        }
+    }
+    faces
 });
 
 /// One orb `wide` across at `at`, rolled round by `spin`.
 pub fn one(out: &mut Batch, at: V3, spin: f64, wide: f64, shade: f32) {
     let l = (shade.clamp(0.0, 1.0) * 255.0) as u32;
-    let k = wide / 20.0;
+    let argb = 0xFF00_0000 | l << 16 | l << 8 | l;
     // All of it turns as one.
-    let [x, y, z] = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)].map(|v| turned([0.0, spin, 0.35], v));
-    for (ways, uv) in LAID.iter() {
-        let [f, r, u] = ways.map(|w| x * w.x + y * w.y + z * w.z);
-        cube(out, SPRITE, at + f * (2.0 * k), (f, r, u), [20.0, 4.0, 4.0], *uv, SHEET, k, 0xFF00_0000 | l << 16 | l << 8 | l);
+    let [x, y, z] = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)].map(|v| turned([0.0, spin, 0.35], v) * (wide * 0.5));
+    let faces = out.entry(SPRITE).or_default();
+    for (corners, uv) in BALL.iter() {
+        faces.push(PipelineQuad::new(corners.map(|c| (at + x * c.x + y * c.y + z * c.z).array()), *uv, argb));
     }
 }
 
@@ -412,11 +390,23 @@ mod tests {
         let mut b = Batch::new();
         one(&mut b, v3(3.0, 64.0, 1.0), 1.1, 0.5, 1.0);
         let quads = &b[SPRITE];
-        assert_eq!(quads.len(), 6 * BOXES.len());
+        assert_eq!(quads.len(), DOWN * ROUND);
         for q in quads {
-            assert!(q.corners.iter().all(|c| ((V3::from_array(*c) - v3(3.0, 64.0, 1.0)).length() - 0.26).abs() < 0.02));
+            assert!(q.corners.iter().all(|c| ((V3::from_array(*c) - v3(3.0, 64.0, 1.0)).length() - 0.25).abs() < 1e-3));
             assert!(q.uv.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
         }
+    }
+
+    #[test]
+    fn a_power_item_makes_hers_stronger() {
+        let id = 0x0EB6;
+        empower(id, 2);
+        assert!(!STATE.lock().unwrap().by.contains_key(&id), "only hers");
+        STATE.lock().unwrap().by.insert(id, Her { me: 70_003, circling: true, ..Default::default() });
+        empower(id, 5);
+        assert_eq!(STATE.lock().unwrap().by[&id].power, 5);
+        empower(id, 200);
+        assert_eq!(STATE.lock().unwrap().by.remove(&id).unwrap().power, MOST);
     }
 
     #[test]

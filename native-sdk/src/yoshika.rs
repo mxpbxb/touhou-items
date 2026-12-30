@@ -50,11 +50,11 @@ pub fn charges(kind: &str) -> bool {
 const SHOTS: i32 = 5;
 const SPREAD: f32 = 8.0;
 const DAMAGE: f32 = 3.0;
-/// A level of experience, or two of VEXP first; and a food point.
-const TENTHS: u32 = 20;
-const LEVELS: f32 = 1.0;
+/// Two fifths of a level of experience, or twice that of VEXP first; and a food point.
+const TENTHS: u32 = 8;
+const LEVELS: f32 = 0.4;
 const HUNGER: i32 = 8;
-const REST: u64 = 10 * 20;
+const REST: u64 = 20 * 20;
 /// How long either stays a zombie.
 const LASTS: u64 = 60 * 20;
 const MOST: usize = 6;

@@ -620,6 +620,8 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
                 _ => (2, 2400),
             };
             host.apply_effect(p.uuid, &effect("minecraft:strength", amp, ticks));
+            // Reimu's orbs too: two blows' worth, five, or all they can gather.
+            crate::orbs::empower(p.uuid, [2, 5, 10][amp as usize]);
             if name == "full_power_item" {
                 host.apply_effect(p.uuid, &effect("minecraft:speed", 1, ticks));
                 host.apply_effect(p.uuid, &effect("minecraft:haste", 1, ticks));

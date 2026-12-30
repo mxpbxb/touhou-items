@@ -46,7 +46,7 @@ const BOLT_DAMAGE: f32 = 10.0;
 const STEP_DAMAGE: f32 = 6.0;
 const FAR: f64 = 48.0;
 const RAIN_TICKS: i32 = 20 * 180;
-const RAIN_REST: u64 = 20 * 30;
+const RAIN_REST: u64 = 20 * 60;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
@@ -335,7 +335,7 @@ fn rain(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     }
     let Some(level) = host.level(&p.dimension) else { return };
     let wet = level.weather(host).is_some_and(|w| w.0 > 0.2);
-    if p.game_mode != 1 && !pay_levels(host, p, 20, 1.0) {
+    if p.game_mode != 1 && !pay_levels(host, p, 8, 0.4) {
         host.action_bar(p.uuid, Text::literal("Needs experience or VEXP"));
         return;
     }
