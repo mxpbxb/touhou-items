@@ -122,3 +122,21 @@ ordinal = 0
 require = 1
 helper = "src/mixins/left-fist.rs"
 bindings = [{ name = "hidden", ty = "bool", value = "$value" }, { name = "game", ty = "&Game<'_>", value = "&*self" }]
+
+[[native.mixin]]
+id = "both-fists"
+kind = "MODIFY_EXPRESSION_VALUE"
+target = "horizon_client::game::hand::Game::try_swing_hand"
+selector = "self.swing.start_if_able(hand, animation, duration)"
+ordinal = 0
+require = 1
+helper = "src/mixins/both-fists.rs"
+bindings = [{ name = "started", ty = "bool", value = "$value" }, { name = "hand", ty = "Hand", value = "hand" }, { name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "knives-left-lying"
+kind = "HEAD"
+cancellable = true
+target = "horizon_client::game::native_hooks::item_picked_up::Game::native_pickup_allowed"
+helper = "src/mixins/left-lying.rs"
+bindings = [{ name = "item", ty = "&ItemEntity", value = "&*item" }]

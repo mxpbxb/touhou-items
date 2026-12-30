@@ -1952,6 +1952,14 @@ impl Hooks for Mod {
         torch::entity_join_level(host, event)
     }
 
+    /// Nor is it ever picked up, wherever one may still lie.
+    fn item_picked_up(&self, host: &mut dyn ServerHost, event: &mut mod_api::ItemPickedUpEvent<'_>) {
+        let bundle = event.item.stack(host).is_some_and(|s| moved::id(host, &s) == sakuya::KNIVES);
+        if bundle {
+            *event.can_pickup = mod_api::TriState::False;
+        }
+    }
+
     fn village_siege(&self, host: &mut dyn ServerHost, event: &mut VillageSiegeEvent<'_>) -> Flow {
         torch::village_siege(host, event)
     }

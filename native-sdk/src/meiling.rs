@@ -1,6 +1,6 @@
 //! Meiling's body (Lunatic tags her, and gives her fists their weight):
 //! - With her heart awake and both hands empty, each punch she lands is followed by one with the
-//!   other hand, as hard as the first was.
+//!   other hand, a little harder than the first was, and she digs left and right, twice as fast.
 //! - Her stomp (Lunatic's Magic page asks for it with [`STOMP_TAG`]): a wave runs out along the
 //!   ground from her feet, hurts each monster it passes once, less the farther it has come, and
 //!   throws it up and back. Cast in the air, she comes down first.
@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
-use mod_api::{EquipmentSlot, Hand, LivingIncomingDamageEvent, ParticleKey, ParticleOptions, ServerHost, Text};
+use mod_api::{AttributeModifier, AttributeOperation, EquipmentSlot, Hand, LivingIncomingDamageEvent, ModifierLifetime, ParticleKey, ParticleOptions, ServerHost, Text};
 
 use crate::items::sound;
 use crate::sdk::{Caster, SpellHost};
@@ -22,6 +22,10 @@ const AWAKE_TAG: &str = "gensokyo_flight.heart_awake";
 /// The left hand comes this many ticks after the right, if what it hit is still this near.
 const AFTER: u64 = 4;
 const ARM: f64 = 5.0;
+/// What it does beyond the right.
+const HARDER: f32 = 1.0;
+/// The player's own game reads this too, and swings both hands by it.
+const DIG_ID: &str = "thkaguyamod:left_and_right";
 
 const RECHARGE: u64 = 10 * 20;
 /// A food point.
@@ -56,6 +60,8 @@ struct State {
     now: u64,
     /// Those whose left hand follows.
     both: HashSet<u32>,
+    /// Those who have [`DIG_ID`].
+    digs: HashSet<u32>,
     left: Vec<Left>,
     /// Whose left hand is landing now: it calls for no other.
     landing: Option<u32>,
@@ -122,7 +128,7 @@ fn left_hands(host: &mut dyn ServerHost, now: u64) {
         if let Ok(mut s) = STATE.lock() {
             s.landing = Some(l.who);
         }
-        let _ = it.hurt(host, "minecraft:player_attack", l.harm, Some(her), Some(her));
+        let _ = it.hurt(host, "minecraft:player_attack", l.harm + HARDER, Some(her), Some(her));
         if let Ok(mut s) = STATE.lock() {
             s.landing = None;
         }
@@ -187,6 +193,26 @@ fn run(host: &mut dyn ServerHost) {
     }
 }
 
+/// Both hands dig twice as fast as one.
+fn dig(host: &mut dyn ServerHost) {
+    let changed: Vec<(u32, bool)> = {
+        let Ok(mut s) = STATE.lock() else { return };
+        let changed = s.both.symmetric_difference(&s.digs).map(|id| (*id, s.both.contains(id))).collect();
+        s.digs = s.both.clone();
+        changed
+    };
+    for (id, on) in changed {
+        let Some(l) = host.entity(id).and_then(|e| host.living(e)) else { continue };
+        let Some(key) = mod_api::Identifier::parse_namespaced(DIG_ID) else { return };
+        if on {
+            let m = AttributeModifier::new(key, 1.0, AttributeOperation::AddMultipliedTotal);
+            let _ = l.replace_attribute_modifier(host, "minecraft:block_break_speed", m, ModifierLifetime::Transient);
+        } else {
+            let _ = l.remove_attribute_modifier(host, "minecraft:block_break_speed", &key);
+        }
+    }
+}
+
 /// Each server tick.
 pub fn tick(host: &mut dyn ServerHost) {
     let now = {
@@ -224,6 +250,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             }
         }
     }
+    dig(host);
     left_hands(host, now);
     run(host);
 }
