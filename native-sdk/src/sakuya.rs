@@ -29,8 +29,11 @@ const SPREAD: u32 = 4;
 const RELOAD: Duration = Duration::from_millis(1500);
 /// Experience a knife costs, in levels (VEXP pays it at double).
 const LEVELS: f32 = 0.02;
-/// The one thrown by aim, and each of a spread.
+/// The one thrown by aim, as soon as it can be and drawn all the way back, and each of a spread.
 const DAMAGE: f32 = 7.0;
+const FULL_DAMAGE: f32 = 8.0;
+/// Ticks held until it is drawn all the way.
+const FULL: i32 = 20;
 const SPREAD_DAMAGE: f32 = 6.0;
 const SPEED: f64 = 1.4;
 /// Ticks one is drawn back before it can be thrown, and how long it stays in a block.
@@ -97,8 +100,13 @@ pub fn stuck(s: &Shot) -> bool {
     s.form == form::SILVER && s.speed() < 1e-6
 }
 
-/// Throws one that follows the thrower's eyes, or four in a spread.
-pub fn throw(host: &mut dyn ServerHost, p: &Caster, spread: bool) {
+/// What the aimed one does after `held` ticks.
+fn aimed(held: i32) -> f32 {
+    DAMAGE + (FULL_DAMAGE - DAMAGE) * (held.clamp(DRAWN, FULL) - DRAWN) as f32 / (FULL - DRAWN) as f32
+}
+
+/// Throws one that follows the thrower's eyes, drawn back for `held_for` ticks, or four in a spread.
+pub fn throw(host: &mut dyn ServerHost, p: &Caster, spread: bool, held_for: i32) {
     let hands: &[Hand] = if spread { &[Hand::Main] } else { &[Hand::Main, Hand::Off] };
     let Some((hand, stack)) = held(host, p, hands) else { return };
     let n = throws(stack.damage(), if spread { SPREAD } else { 1 });
@@ -124,7 +132,7 @@ pub fn throw(host: &mut dyn ServerHost, p: &Caster, spread: bool) {
         for i in 0..n {
             let aside = (i as f32 - (n - 1) as f32 / 2.0) * 7.0;
             let way = if spread { angle(p.yaw + aside, p.pitch) } else { look };
-            let d = shot_full(form::SILVER, color::BLUE, 0.3, if spread { SPREAD_DAMAGE } else { DAMAGE }, 0, if spread { 50 } else { FLIES }, 0);
+            let d = shot_full(form::SILVER, color::BLUE, 0.3, if spread { SPREAD_DAMAGE } else { aimed(held_for) }, 0, if spread { 50 } else { FLIES }, 0);
             f.shot(from, way, 0.0, SPEED, SPEED, 0.0, V3::ZERO, d);
         }
     });
@@ -443,6 +451,12 @@ pub fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drawn_all_the_way_it_does_eight() {
+        assert_eq!((aimed(DRAWN), aimed(FULL), aimed(9999)), (7.0, 8.0, 8.0));
+        assert!(aimed(12) > 7.0 && aimed(12) < 8.0);
+    }
 
     #[test]
     fn it_throws_what_it_has() {

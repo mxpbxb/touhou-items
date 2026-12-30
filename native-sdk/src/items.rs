@@ -681,7 +681,7 @@ pub fn release(host: &mut dyn ServerHost, item: &str, entity: Option<i32>, time_
     if name == "throwing_knives" {
         let p = entity.and_then(|id| host.casters().into_iter().find(|p| p.entity_id == id)).or_else(|| host.acting_caster());
         if let Some(p) = p.filter(|_| CHARGE_TICKS - time_left >= crate::sakuya::DRAWN) {
-            crate::sakuya::throw(host, &p, false);
+            crate::sakuya::throw(host, &p, false, CHARGE_TICKS - time_left);
         }
         return true;
     }

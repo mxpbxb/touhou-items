@@ -1492,7 +1492,7 @@ impl ItemPart for TouhouItem {
             } else if item == iku::RIBBON {
                 iku::lash(host, &p);
             } else {
-                sakuya::throw(host, &p, true);
+                sakuya::throw(host, &p, true, 0);
             }
             if gun::paid() != paid {
                 endure::wear(host, &p, mod_api::Hand::Main);
@@ -1539,7 +1539,7 @@ impl ItemPart for TouhouItem {
             "lunatic:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
             "thkaguyamod:third_eye" => &["Use: an orb of danmaku", "Where it strikes, a scan shows enemies and chests within 24 blocks and ores within 16, through walls, for 10 seconds"],
             suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],
-            sakuya::KNIVES => &["Hold use and let go: throw a knife that flies where you look", "Attack: throw four in a spread"],
+            sakuya::KNIVES => &["Hold use and let go: throw a knife that flies where you look, 7 damage, or 8 after a second", "Attack: throw four in a spread"],
             tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],
             iku::RIBBON => &["Attack: lash out; its end stings most, and the third lash hardest", "Use: wind that bursts where it lands and throws enemies up, and a gust that lifts you"],
             ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes; use again and it bursts at once", "Sneak and use: it flies straight where you look", "They keep after what you last looked at, and find a way round walls"],

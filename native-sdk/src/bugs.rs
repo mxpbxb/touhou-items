@@ -1,6 +1,7 @@
 //! Wriggle's bugs on the client: the server says who has which (`wriggle`), and each client flies
 //! them round her itself, so a swarm costs one short message when it changes and no entity.
-//! Bees, butterflies and moths are Forestry's, caterpillars and grubs the game's endermite recoloured, and fireflies, cicadas and fire beetles Twilight Forest's.
+//! Bees, butterflies and moths are Forestry's, caterpillars and grubs the game's endermite recoloured, fireflies, cicadas and fire beetles
+//! Twilight Forest's, and flies and mosquitoes Alex's Mobs'. Dragonflies are its blue mosquito with a second pair of wings and no legs.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -38,8 +39,15 @@ pub const SINISTER_BEE: u8 = 20;
 pub const END_BEE: u8 = 21;
 /// The fire beetle, in blue.
 pub const ICE_BEETLE: u8 = 22;
+pub const FLY: u8 = 23;
+// 24 and 25 would be the colours that pick at random.
+pub const MOSQUITO: u8 = 26;
+pub const DRAGONFLY: u8 = 27;
+/// Every sort there is.
+#[cfg(test)]
+pub const ALL: [u8; 24] = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27];
 
-pub const SPRITES: [&str; 21] = [
+pub const SPRITES: [&str; 24] = [
     "thkaguyamod:entity/bug/firefly",
     "thkaguyamod:entity/bug/honey_bee",
     "thkaguyamod:entity/bug/caterpillar",
@@ -61,12 +69,16 @@ pub const SPRITES: [&str; 21] = [
     "thkaguyamod:entity/bug/sinister_bee",
     "thkaguyamod:entity/bug/end_bee",
     "thkaguyamod:entity/bug/icy_beetle",
+    "thkaguyamod:entity/bug/fly",
+    "thkaguyamod:entity/bug/mosquito",
+    "thkaguyamod:entity/bug/dragonfly",
 ];
 
 fn sprite(kind: u8) -> &'static str {
     SPRITES[match kind {
         0..=7 => usize::from(kind),
-        10..=22 => usize::from(kind) - 2,
+        10..=23 => usize::from(kind) - 2,
+        26..=27 => usize::from(kind) - 4,
         _ => 0,
     }]
 }
@@ -327,6 +339,59 @@ pub fn one(out: &mut Batch, kind: u8, at: V3, way: V3, time: f64, shade: f32, ri
                 wing(out, tex, place(hinge, -0.1, 2.5), along, out_way, 6.0 * k, uv, sheet, argb);
             }
         }
+        FLY => {
+            let k = 0.028;
+            let sheet = [32.0, 32.0];
+            let left = -r;
+            let place = |x: f64, y: f64, z: f64| at + left * (x * k) - u * (y * k) - f * (z * k);
+            cube(out, tex, place(0.0, 0.0, -3.0), (f, left, u), [4.0, 4.0, 6.0], [0.0, 0.0], sheet, k, argb);
+            cube(out, tex, place(0.0, 2.5, -2.0), (f, left, u), [3.0, 1.0, 5.0], [0.0, 11.0], sheet, k, argb);
+            quad(out, tex, [place(0.0, 0.0, -2.0), place(0.0, 4.0, -2.0), place(0.0, 4.0, -4.0), place(0.0, 0.0, -4.0)], [15.0, 18.0, 17.0, 22.0], sheet, argb);
+            let lift = 0.3 + 0.6 * (time * 2.1).sin();
+            for side in [-1.0, 1.0] {
+                let out_way = (left * (side * lift.cos()) + u * lift.sin()) * (4.0 * k);
+                wing(out, tex, place(side, -2.0, -0.5), f, out_way, 3.0 * k, [15.0, 14.0, 19.0, 11.0], sheet, argb);
+            }
+        }
+        MOSQUITO | DRAGONFLY => {
+            let dragonfly = kind == DRAGONFLY;
+            let k = if dragonfly { 0.0125 } else { 0.0085 };
+            let sheet = [128.0, 128.0];
+            let left = -r;
+            // Alex's Mobs' model about the middle of its length: x to its left, y down, z back.
+            let place = |x: f64, y: f64, z: f64| at + left * (x * k) - u * (y * k) - f * ((z - 5.0) * k);
+            let axes = (f, left, u);
+            cube(out, tex, place(0.0, -0.5, -3.75), axes, [6.0, 6.0, 6.0], [31.0, 65.0], sheet, k, argb);
+            cube(out, tex, place(0.0, -0.9, 2.25), axes, [4.0, 4.0, 16.0], [48.0, 83.0], sheet, k, argb);
+            cube(out, tex, place(0.0, 0.5, -7.75), axes, [4.0, 4.0, 4.0], [56.0, 65.0], sheet, k, argb);
+            let beat = (time * if dragonfly { 1.7 } else { 2.6 }).sin();
+            // The hind pair of a dragonfly beats against the other.
+            for (z, sweep, lift) in [(-0.75, 0.12, 0.1 + 0.4 * beat), (2.5, -0.22, 0.1 - 0.4 * beat)].into_iter().take(1 + usize::from(dragonfly)) {
+                for (side, uv) in [(1.0, [42.0, 64.0, 60.0, 59.0]), (-1.0, [60.0, 58.0, 42.0, 53.0])] {
+                    let level = (left * side + f * sweep).normalize();
+                    let along = (f - left * (side * sweep)).normalize();
+                    let out_way = (level * f64::cos(lift) + u * f64::sin(lift)) * (18.0 * k);
+                    wing(out, tex, place(side * 2.7, -3.2, z + 0.75), along, out_way, 5.0 * k, uv, sheet, argb);
+                }
+            }
+            if !dragonfly {
+                // What it bites with, down and forward.
+                let (down, ahead) = (0.843, 0.537);
+                let mouth = place(0.0, 2.5, -7.25);
+                let way = -u * ahead + f * down;
+                let front = f * ahead + u * down;
+                cube(out, tex, mouth + way * (4.0 * k) + front * k, (front, left, -way), [1.0, 8.0, 1.0], [23.0, 0.0], sheet, k, argb);
+                let legs = [(0.5236f64, 0.0, [0.0, 51.0], [37.0, 37.0]), (0.0, 0.4, [37.0, 16.0], [0.0, 35.0]), (-0.8727, 0.9, [37.0, 0.0], [0.0, 19.0])];
+                for (turn, back, one, other) in legs {
+                    for (side, [x, y]) in [(1.0, one), (-1.0, other)] {
+                        let hinge = |down: f64| place(side * 3.0, 2.5 + down, -2.75 + back);
+                        let off = (left * (side * turn.cos()) + f * turn.sin()) * (18.0 * k);
+                        let (near, far) = if side > 0.0 { (x, x + 18.0) } else { (x + 18.0, x) };
+                        quad(out, tex, [hinge(-8.0), hinge(7.0), hinge(7.0) + off, hinge(-8.0) + off], [near, y, far, y + 15.0], sheet, argb);
+                    }
+                }
+            }
+        }
         CATERPILLAR | GRUB => {
             let k = 0.026;
             let long: f32 = ENDERMITE_PIECES.iter().map(|p| p.0[2]).sum();
@@ -446,7 +511,7 @@ mod tests {
 
     #[test]
     fn every_bug_is_drawn_small_and_where_it_is() {
-        for kind in (0..=7).chain(10..=22) {
+        for kind in ALL {
             let mut b = Batch::new();
             let at = v3(10.0, 64.0, -5.0);
             one(&mut b, kind, at, v3(1.0, 0.0, 0.2), 13.0, 1.0, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0));
