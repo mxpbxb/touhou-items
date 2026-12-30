@@ -37,10 +37,14 @@ bindings = [
 
 [[native.mixin]]
 id = "fooled-eyes-names"
-kind = "RETURN"
+kind = "HEAD"
+cancellable = true
 target = "horizon_client::game::stations::Game::stack_hover_name"
 helper = "src/mixins/named.rs"
-bindings = [{ name = "value", ty = "String", value = "$value" }]
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+  { name = "stack", ty = "&ItemStack", value = "stack" },
+]
 
 [[native.mixin]]
 id = "eye-off-the-locator-bar"

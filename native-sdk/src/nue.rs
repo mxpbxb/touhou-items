@@ -442,8 +442,19 @@ pub fn looked() {
     LOOKING.set(false);
 }
 
+thread_local! {
+    static NAMING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a name is about to be shuffled. The game is then asked for the true one, and that
+/// inner question is answered no; [`name`] ends it.
+pub fn naming() -> bool {
+    SALT.load(Ordering::Relaxed) != 0 && !NAMING.replace(true)
+}
+
 /// A name with its letters shuffled, while their eyes are fooled.
 pub fn name(name: String) -> String {
+    NAMING.set(false);
     match SALT.load(Ordering::Relaxed) {
         0 => name,
         salt => scramble(&name, salt),
@@ -464,6 +475,18 @@ fn scramble(name: &str, salt: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asking_for_the_true_name_does_not_shuffle_it_twice() {
+        assert!(!naming());
+        SALT.store(7, Ordering::Relaxed);
+        assert!(naming());
+        assert!(!naming());
+        assert_ne!(name("Diamond Sword".into()), "Diamond Sword");
+        assert!(naming());
+        SALT.store(0, Ordering::Relaxed);
+        assert_eq!(name("Diamond Sword".into()), "Diamond Sword");
+    }
 
     #[test]
     fn each_kind_is_fooled_its_own_way() {
