@@ -1,7 +1,8 @@
 //! Youmu's swords. The Roukanken let go at once throws a weak arc of danmaku; held first, it dashes.
 //! Both are anyone's. Two Swords (Lunatic's Magic page asks with [`TWIN_TAG`]) puts a Hakurouken
 //! of its own in her off hand for a while: then a click parries, and danmaku that reaches her in that
-//! moment goes back to who fired it, and her phantom half goes after them. Touhou Mobs keeps its own
+//! moment goes back to who fired it, and with the Roukanken in her other hand her phantom half goes
+//! after them. While both are out the long one throws no danmaku. Touhou Mobs keeps its own
 //! shots, so it reads [`PARRYING`] on her, turns them itself, and says whose they were ([`PARRIED`]).
 //!
 //! The first hits mobs land on her do nothing; once those are used up they come back together.
@@ -39,7 +40,7 @@ const TWIN_REST_LEAST: u64 = 5 * 20;
 /// Two food points, saturation first.
 const TWIN_HUNGER: i32 = 16;
 /// How long a parry lasts, and from one to the next.
-const WINDOW: u64 = 12;
+const WINDOW: u64 = 7;
 const PARRY_REST: u64 = 30;
 /// A held use key clicks again every few ticks: only a click after a longer gap is a new one.
 const LET_GO: u64 = 6;
@@ -233,7 +234,7 @@ pub fn used(host: &mut dyn ServerHost, hand: Hand, item: &str, stack: &ItemStack
     if !twin(p.uuid) {
         return off;
     }
-    let (opens, fresh) = {
+    let opens = {
         let Ok(mut s) = STATE.lock() else { return true };
         let now = s.now;
         let a = s.parry.entry(p.uuid).or_default();
@@ -245,18 +246,13 @@ pub fn used(host: &mut dyn ServerHost, hand: Hand, item: &str, stack: &ItemStack
             a.ready = now + PARRY_REST;
             s.open.insert(p.entity_id as u32);
         }
-        (opens, !held)
+        opens
     };
     if opens {
         if let Some(e) = host.entity(p.entity_id as u32) {
             let _ = e.add_tag(host, PARRYING);
         }
         sound(host, &p, "minecraft:item.trident.return", 1.7);
-    }
-    // With both swords out the long one still throws its arc, once for each click.
-    if fresh && item == LONG {
-        let _enchants = crate::enchants::scope(host, &p, item);
-        arc(host, &p);
     }
     true
 }
@@ -270,7 +266,9 @@ fn poor(host: &mut dyn ServerHost, p: &Caster) {
 /// The long sword let go after `held` ticks: its arc, or how far it dashes, once paid for.
 pub fn let_go(host: &mut dyn ServerHost, p: &Caster, held: i32) -> Option<f64> {
     if held < DASH_HELD {
-        arc(host, p);
+        if !twin(p.uuid) {
+            arc(host, p);
+        }
         return None;
     }
     if p.game_mode != 1 {
@@ -406,6 +404,12 @@ fn cast(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     say(host, p, "Two Swords: right click parries danmaku");
 }
 
+/// Whether the long sword, not worn out, is in `player`'s main hand.
+fn long_in_hand(host: &mut dyn ServerHost, player: u128) -> bool {
+    let hand = ItemPlace::PlayerHand { player, hand: Hand::Main };
+    hand.stack(host).is_some_and(|s| crate::moved::id(host, &s) == LONG && !crate::endure::spent(host, &s))
+}
+
 /// Each server tick.
 pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
     let casters = host.casters();
@@ -429,9 +433,8 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
             }
         }
         let waiting = STATE.lock().ok().and_then(|mut s| s.arcs.remove(&p.uuid));
-        if let Some(until) = waiting.filter(|until| now < *until) {
-            let hand = ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Main };
-            if hand.stack(host).is_some_and(|s| crate::moved::id(host, &s) == LONG && !crate::endure::spent(host, &s)) {
+        if let Some(until) = waiting.filter(|until| now < *until && !twin(p.uuid)) {
+            if long_in_hand(host, p.uuid) {
                 let _enchants = crate::enchants::scope(host, p, LONG);
                 arc(host, p);
                 // Still too soon: it keeps the time it had.
@@ -505,7 +508,7 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
         if heard.insert(me) {
             sound(host, p, "minecraft:entity.breeze.deflect", 1.3);
         }
-        if whose != me {
+        if whose != me && long_in_hand(host, p.uuid) {
             haunt(p, whose, now);
         }
     }
