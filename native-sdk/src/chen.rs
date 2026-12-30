@@ -30,6 +30,8 @@ struct State {
     ready: HashMap<u128, u64>,
     broke: HashMap<u128, u64>,
     may: HashSet<u128>,
+    /// What the PE paid as each was possessed makes of her shots, until she is not.
+    boost: HashMap<u128, f32>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
@@ -75,7 +77,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, now: u64) {
         crate::seiga::hunger(host, p, 1);
     }
     let me = p.entity_id as u32;
-    let boost = spell_boost(host, me);
+    let boost = STATE.lock().ok().and_then(|s| s.boost.get(&p.uuid).copied()).unwrap_or(1.0);
     // From her left hand.
     let look = angle(p.yaw, p.pitch);
     let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height) - 0.2, 0.0) + angle(p.yaw - 90.0, 0.0) * 0.3 + look * 0.6;
@@ -100,6 +102,17 @@ pub fn tick(host: &mut dyn ServerHost) {
         .filter(|p| p.health > 0.0 && p.game_mode != 3 && crate::seiga::has_tag(host, p.entity_id as u32, TAG))
         .map(|p| p.uuid)
         .collect();
+    // Paid once, as the spell is cast; one who is only dead or away keeps what she paid for.
+    let paid: HashSet<u128> = STATE.lock().map(|s| s.boost.keys().copied().collect()).unwrap_or_default();
+    for p in casters.iter().filter(|p| p.health > 0.0 && (may.contains(&p.uuid) || paid.contains(&p.uuid))) {
+        let on = crate::seiga::has_tag(host, p.entity_id as u32, TAG);
+        if on && !paid.contains(&p.uuid) {
+            let boost = spell_boost(host, p.entity_id as u32);
+            STATE.lock().ok().map(|mut s| s.boost.insert(p.uuid, boost));
+        } else if !on {
+            STATE.lock().ok().map(|mut s| s.boost.remove(&p.uuid));
+        }
+    }
     if may != was {
         for p in host.players().server_players() {
             let on = may.contains(&p.uuid());

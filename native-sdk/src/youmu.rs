@@ -78,6 +78,7 @@ struct Ghost {
     target: u32,
     until: u64,
     clock: u64,
+    boost: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -131,6 +132,8 @@ struct State {
     /// Shots turned back since the last tick: by whom, and whose they were.
     turned: Vec<(u32, u32)>,
     ghosts: HashMap<u128, Ghost>,
+    /// What the PE paid as the swords were drawn makes of her phantom half's hits.
+    boost: HashMap<u128, f32>,
     /// Youmus online by entity id, every player online, and the hits each Youmu has left.
     hers: HashMap<u32, u128>,
     players: HashSet<u32>,
@@ -349,8 +352,10 @@ fn cast(host: &mut dyn ServerHost, p: &Caster, now: u64) {
     if p.game_mode != 1 {
         hunger(host, p, TWIN_HUNGER);
     }
+    let boost = spell_boost(host, p.entity_id as u32);
     if let Ok(mut s) = STATE.lock() {
         s.twin.insert(p.uuid, now + TWIN_TICKS);
+        s.boost.insert(p.uuid, boost);
         if p.game_mode != 1 {
             s.ready.insert(p.uuid, now + TWIN_TICKS + TWIN_REST);
         }
@@ -393,6 +398,7 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
             let over = s.twin.get(&p.uuid).is_some_and(|t| now >= *t || p.health <= 0.0);
             if over {
                 s.twin.remove(&p.uuid);
+                s.boost.remove(&p.uuid);
             }
             let open = !over && s.parry.get(&p.uuid).is_some_and(|a| now <= a.until && a.until > 0);
             if !open {
@@ -460,6 +466,7 @@ fn turn_foreign(host: &mut dyn ServerHost, p: &Caster, e: mod_api::EntityRef) ->
 fn haunt(p: &Caster, target: u32, now: u64) {
     let Ok(mut s) = STATE.lock() else { return };
     let at = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0);
+    let boost = s.boost.get(&p.uuid).copied().unwrap_or(1.0);
     let g = s.ghosts.entry(p.uuid).or_insert_with(|| Ghost {
         me: p.entity_id as u32,
         dimension: p.dimension.clone(),
@@ -468,8 +475,10 @@ fn haunt(p: &Caster, target: u32, now: u64) {
         target,
         until: 0,
         clock: 0,
+        boost,
     });
     g.target = target;
+    g.boost = boost;
     g.until = now + GHOST_TICKS;
 }
 
@@ -506,7 +515,7 @@ fn ghosts(host: &mut dyn ServerHost, casters: &[Caster], now: u64, drawn: &mut V
         g.at = fly(was, to);
         g.way = g.way * 0.6 + (g.at - was) * 0.4;
         if (g.at - mid).length() < wide * 0.5 + 2.0 && g.clock.is_multiple_of(GHOST_EVERY) {
-            let damage = GHOST_DAMAGE * spell_boost(host, g.me);
+            let damage = GHOST_DAMAGE * g.boost;
             let _ = host.hurt_in(&g.dimension, g.target, damage, "minecraft:mob_attack", Some(g.me));
             if let (Some(l), Some(key)) = (host.living(e), host.effect_key("minecraft:slowness")) {
                 l.add_effect(host, &ActiveEffect::new(key, 40, 1, false, true, true));
