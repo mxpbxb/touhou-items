@@ -23,6 +23,8 @@ pub const GATHER_TAG: &str = "thkaguyamod.wriggle_gather";
 pub const FIRE_TAG: &str = "thkaguyamod.wriggle_fire";
 const HER_TAG: &str = "lunatic.character.Wriggle_Nightbug";
 const ALL_TAG: &str = "lunatic.all_characters";
+/// `/lunatic passive wriggle` turned her bugs off: none come by themselves.
+const OFF_TAG: &str = "lunatic.passive_off.wriggle_nightbug";
 /// Lent her passives, or one of her spells, by an operator's command.
 const LENT_TAGS: [&str; 3] = ["lunatic.passive.wriggle_nightbug", "lunatic.lent_spell.gather_bugs", "lunatic.lent_spell.night_bug_storm"];
 
@@ -169,6 +171,8 @@ struct Bugs {
     stop_at: u64,
     sting_at: u64,
     dives: Vec<(u8, u32, u64)>,
+    /// Whether bugs come by themselves.
+    comes: bool,
 }
 
 struct State {
@@ -584,6 +588,8 @@ pub fn tick(host: &mut dyn ServerHost) {
         let tags = host.entity(me).and_then(|e| e.tags(host)).unwrap_or_default();
         let on = |tag: &str| tags.iter().any(|t| t == tag);
         let hers = on(HER_TAG) || on(ALL_TAG) || LENT_TAGS.iter().any(|t| on(t));
+        // A lent spell alone calls bugs when it is cast, and no others come.
+        let comes = !on(OFF_TAG) && (on(HER_TAG) || on(ALL_TAG) || on(LENT_TAGS[0]));
         let (asked, fired) = (on(GATHER_TAG), on(FIRE_TAG));
         if !hers || p.health <= 0.0 || p.game_mode == 3 {
             if let Ok(mut s) = STATE.lock() {
@@ -610,7 +616,14 @@ pub fn tick(host: &mut dyn ServerHost) {
                 stop_at: 0,
                 sting_at: 0,
                 dives: Vec::new(),
+                comes,
             });
+            // Turned off: those about her go home.
+            if b.comes && !comes {
+                b.kinds.clear();
+                b.dives.clear();
+            }
+            b.comes = comes;
             b.me = me;
             if b.dimension != p.dimension {
                 b.dimension = p.dimension.clone();
@@ -622,7 +635,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     b.kinds[i] = pick(&mut s.rng, live, job(b.kinds[i]));
                 }
             }
-            if b.kinds.len() >= COMPANY {
+            if !comes || b.kinds.len() >= COMPANY {
                 b.next = now + COMES;
             } else if now >= b.next {
                 let bug = next(&mut s.rng, &b.kinds, b.natives);
@@ -772,7 +785,7 @@ mod tests {
 
     #[test]
     fn one_lost_leaves_the_others_their_dives() {
-        let mut b = Bugs { me: 1, dimension: String::new(), kinds: vec![1, 0, 1, 14], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![(0, 5, 9), (2, 5, 9)] };
+        let mut b = Bugs { me: 1, dimension: String::new(), comes: true, kinds: vec![1, 0, 1, 14], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![(0, 5, 9), (2, 5, 9)] };
         assert_eq!(b.lose(1), 0);
         assert_eq!(b.dives, vec![(0, 5, 9), (1, 5, 9)]);
         b.lose(0);
@@ -797,7 +810,7 @@ mod tests {
 
     #[test]
     fn they_join_a_hard_hit_of_hers_only() {
-        let bug = |me| Bugs { me, dimension: String::new(), kinds: vec![1; 3], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] };
+        let bug = |me| Bugs { me, dimension: String::new(), comes: true, kinds: vec![1; 3], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] };
         {
             let mut s = STATE.lock().unwrap();
             s.by.insert(5, bug(66_001));

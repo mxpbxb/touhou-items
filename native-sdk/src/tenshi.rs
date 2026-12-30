@@ -239,10 +239,14 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
     for p in casters.iter().filter(|p| p.health > 0.0 && !slams.contains_key(&p.uuid)) {
         let using = host.entity(p.entity_id as u32).and_then(|e| host.living(e)).filter(|l| l.item_use_remaining(host).is_some_and(|r| r > 0)).and_then(|l| l.used_item_hand(host));
         let Some(hand) = using else { continue };
-        if (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host).is_none_or(|s| crate::moved::id(host, &s) != DRILL) {
+        if (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host).is_none_or(|s| crate::moved::id(host, &s) != DRILL || crate::endure::spent(host, &s)) {
             continue;
         }
+        let paid = crate::gun::paid();
         drill(host, p, now);
+        if crate::gun::paid() != paid && now % (4 * BITE_TICKS) == 0 {
+            crate::endure::wear(host, p, hand);
+        }
         let way = angle(p.yaw, p.pitch);
         let side = angle(p.yaw + if hand == Hand::Main { 90.0 } else { -90.0 }, 0.0);
         let at = eye(p) - v3(0.0, 0.3, 0.0) + side * 0.25 + way * 1.7;

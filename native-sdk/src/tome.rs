@@ -75,7 +75,7 @@ fn roll() -> f32 {
 
 fn book(host: &mut dyn ServerHost, p: &Caster) -> Option<ItemStack> {
     let stack = (ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Main }).stack(host)?;
-    [ITEM, ALICE_ITEM].contains(&stack.item().id(host).as_str()).then_some(stack)
+    ([ITEM, ALICE_ITEM].contains(&stack.item().id(host).as_str()) && !crate::endure::spent(host, &stack)).then_some(stack)
 }
 
 fn enchant_levels(host: &dyn ServerHost, stack: &ItemStack) -> u32 {
@@ -142,6 +142,7 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, steps: u32) {
         }
     });
     sound(host, p, "minecraft:entity.evoker.cast_spell", 1.6);
+    crate::endure::wear(host, p, Hand::Main);
 }
 
 fn card(host: &mut dyn ServerHost, p: &Caster, stack: &ItemStack) {
@@ -203,6 +204,7 @@ fn card(host: &mut dyn ServerHost, p: &Caster, stack: &ItemStack) {
     let hearts = if health > 0.0 { format!(", {:.1} hearts", health / 2.0) } else { String::new() };
     host.action_bar(p.uuid, Text::literal(format!("{} (level {}, weakened): {:.1} PE, 1 level or 2 VEXP{hearts}", info.name, info.need, pe as f32 / 10.0)));
     sound(host, p, "minecraft:entity.illusioner.cast_spell", 1.0);
+    crate::endure::wear(host, p, Hand::Main);
 }
 
 /// Each tick: the book's charge, and what was asked of it.

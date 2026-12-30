@@ -1,7 +1,7 @@
 //! Koishi's Closed 3rd Eye, worn on the belt (Curios' slot): nobody's locator bar or minimap shows
 //! its wearer, their own locator bar gives way to the experience bar, their name tag isn't drawn
 //! over their head, and their deaths aren't told in chat. Until 0.10.0 it was the 3rd Eye's; one of those still worn
-//! hides its wearer too, and one carried turns into a Closed 3rd Eye (`turn_eye`).
+//! hides its wearer too. One carried stays what it is: it is Satori's.
 //!
 //! The game has no hook for the locator bar or the death message, so the mixins in `mixins/` ask
 //! here who wears one. The name tag is the client's: the server tells each player which entities
@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use mod_api::{AttachmentType, Holder, HostTransaction, ITEM_STACKS, ItemResource, ServerHost, StackList};
+use mod_api::{AttachmentType, Holder, ITEM_STACKS, ItemResource, ServerHost, StackList};
 
 const EYE: &str = "thkaguyamod:closed_third_eye";
 /// To every client: the entity ids of the players who wear one, one a line.
@@ -178,17 +178,4 @@ mod tests {
         assert!(!untagged(3) && untagged_ids().is_empty());
         assert_eq!(decode_ids(b"x\n"), None);
     }
-}
-
-/// A 3rd Eye a player carries in `slot`: made a Closed 3rd Eye, as many of them.
-pub(crate) fn turn_eye(host: &mut dyn ServerHost, slot: i32) {
-    let Some(player) = host.players().acting_player() else { return };
-    let place = mod_api::ItemPlace::PlayerSlot { player: player.uuid(), slot };
-    if place.stack(host).is_none_or(|s| s.item().id(host) != OLD_EYE) {
-        return;
-    }
-    let Some(key) = mod_api::Identifier::parse(EYE).ok().and_then(|id| host.item_key(&id)) else { return };
-    let closed = ItemResource::of(&mod_api::ItemStack::of(key));
-    let count = place.amount(host);
-    let _ = host.transaction(|host, tx| if place.exchange(host, tx, &closed, count) == count { Ok(()) } else { Err(()) });
 }

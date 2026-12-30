@@ -8,6 +8,8 @@
 //! - Remilia's Scarlet Sign "Scarlet Meister": a wide sweep of great red shots, each trailing small ones.
 //! - Flandre's Taboo "Cranberry Trap": two rings around what she looks at close in on it.
 //! - Letty's "Winter Sign": rings of ice burst out all around her, and freeze as Cirno's do.
+//! - Koakuma's "Little Devil's Updraft": rings of red and purple shots, one above another as they
+//!   lift her, and she floats back down.
 //! - Seija's "Reverse Needle": three volleys of needles, that turn what they hit over (`seija`).
 //! - Nue's "Seeds of the Unidentified": red, green and blue seeds that fool what they hit (`nue`).
 //! - Murasa's "Tsunami": three walls of water, one behind another, that sweep on ahead of her.
@@ -36,7 +38,8 @@ pub const BUTTERFLY_TAG: &str = "thkaguyamod.yuyuko_fire";
 pub const TENKO_TAG: &str = "thkaguyamod.ran_fire";
 pub const FROG_TAG: &str = "thkaguyamod.suwako_frog";
 pub const LAVA_TAG: &str = "thkaguyamod.tenshi_lava";
-const TAGS: [&str; 11] = [FROG_TAG, LAVA_TAG, TENKO_TAG, BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
+pub const RISE_TAG: &str = "thkaguyamod.koakuma_fire";
+const TAGS: [&str; 12] = [RISE_TAG, FROG_TAG, LAVA_TAG, TENKO_TAG, BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
 
 /// A cast costs a level of experience (VEXP first, at double) and a food point.
 const TENTHS: u32 = 20;
@@ -57,6 +60,14 @@ const SEED_DAMAGE: f32 = 3.0;
 const WAVE_DAMAGE: f32 = 4.0;
 const BUTTERFLY_DAMAGE: f32 = 4.0;
 const TENKO_DAMAGE: f32 = 4.0;
+const RISE_DAMAGE: f32 = 4.0;
+/// How long Koakuma is lifted, how fast (levitation's level above the first), and how long she
+/// then falls slowly.
+const RISE_TICKS: i32 = 35;
+const RISE_LEVEL: u8 = 3;
+const FLOAT_TICKS: i32 = 10 * 20;
+/// Blocks a tick she rises.
+const RISE_SPEED: f64 = 0.17;
 
 /// Ticks so far, and when each player's is ready again.
 static NOW: Mutex<u64> = Mutex::new(0);
@@ -124,6 +135,31 @@ fn winter(f: &mut Fire<'_>, at: V3, boost: f32) {
             let delay = 4 * ring as i32;
             let d = shot_full(form::CRYSTAL, color::AQUA, 0.3, WINTER_DAMAGE * boost, delay, delay + 20, 0);
             f.shot(at + out * 0.8, out, 0.0, 0.5, 0.5, 0.0, V3::ZERO, d);
+        }
+    }
+}
+
+/// Six rings, each from where she has risen to by then: out and a little down, turned between the
+/// last ring's.
+fn updraft(f: &mut Fire<'_>, at: V3, yaw: f32, boost: f32) {
+    for ring in 0..6 {
+        let delay = 6 * ring;
+        let from = at + v3(0.0, RISE_SPEED * f64::from(delay), 0.0);
+        for i in 0..14 {
+            let out = angle(yaw + 360.0 / 14.0 * (i as f32 + 0.5 * (ring % 2) as f32), 6.0 + 5.0 * ring as f32);
+            let (kind, tint) = if ring % 2 == 0 { (form::MEDIUM, color::RED) } else { (form::KUNAI, color::PURPLE) };
+            let d = shot_full(kind, tint, 0.4, RISE_DAMAGE * boost, delay, delay + 45, 0);
+            f.shot(from + out * 0.8, out, 0.0, 0.5, 0.9, 0.02, V3::ZERO, d);
+        }
+    }
+}
+
+/// Lifts her, and lets her down softly.
+fn lift(host: &mut dyn ServerHost, me: u32) {
+    let Some(living) = host.entity(me).and_then(|e| host.living(e)) else { return };
+    for (effect, ticks, level) in [("minecraft:levitation", RISE_TICKS, RISE_LEVEL), ("minecraft:slow_falling", RISE_TICKS + FLOAT_TICKS, 0)] {
+        if let Some(key) = host.effect_key(effect) {
+            living.add_effect(host, &mod_api::ActiveEffect::new(key, ticks, level.into(), false, false, true));
         }
     }
 }
@@ -248,6 +284,12 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
             crate::cirno::chill(crate::fire_now(&p.dimension, me, |f| winter(f, middle, boost)));
             ("minecraft:block.glass.break", 0.8)
         }
+        RISE_TAG => {
+            let middle = feet + v3(0.0, f64::from(p.eye_height) * 0.6, 0.0);
+            crate::fire_now(&p.dimension, me, |f| updraft(f, middle, p.yaw, boost));
+            lift(host, me);
+            ("minecraft:entity.bat.takeoff", 0.7)
+        }
         NEEDLE_TAG => {
             crate::seija::needles(crate::fire_now(&p.dimension, me, |f| needles(f, eye + look * 0.8, p.yaw, p.pitch, boost)));
             ("minecraft:entity.arrow.shoot", 1.6)
@@ -360,6 +402,15 @@ mod tests {
         for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
             assert!(all.iter().any(|s| s.pos.x * x + s.pos.z * z > 5.0));
         }
+    }
+
+    #[test]
+    fn the_updraft_climbs_with_her() {
+        let all = shots(|f| updraft(f, V3::ZERO, 0.0, 1.0));
+        assert_eq!(all.len(), 84);
+        let top = all.iter().map(|s| s.pos.y).fold(f64::MIN, f64::max);
+        assert!((4.0..6.0).contains(&top), "{top}");
+        assert!(all.iter().all(|s| s.angle.y < 0.0));
     }
 
     #[test]

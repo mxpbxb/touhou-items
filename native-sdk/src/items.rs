@@ -861,6 +861,9 @@ pub fn carried(host: &mut dyn ServerHost, slot: i32, selected: bool) {
     let Some((what, level)) = short(&item).and_then(weight) else {
         return;
     };
+    // The water bears some of the anchor's weight.
+    let wet = item == crate::murasa::ANCHOR && player.entity().is_in_water(host) == Some(true);
+    let level = if wet { 0 } else { level };
     if let Some(p) = host.acting_caster() {
         host.apply_effect(
             p.uuid,

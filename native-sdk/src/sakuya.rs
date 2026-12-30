@@ -48,6 +48,14 @@ fn held(host: &mut dyn ServerHost, p: &Caster, hands: &[Hand]) -> Option<(Hand, 
     })
 }
 
+/// Whether the item entity `id` is the bundle.
+pub fn is_bundle(host: &dyn ServerHost, id: u32) -> bool {
+    host.entity(id)
+        .and_then(|e| host.item_entity(e))
+        .and_then(|i| i.stack(host))
+        .is_some_and(|s| crate::moved::id(host, &s) == KNIVES)
+}
+
 /// How many of `wanted` it throws with `gone` knives out.
 pub fn throws(gone: u32, wanted: u32) -> u32 {
     HOLDS.saturating_sub(gone).min(wanted)

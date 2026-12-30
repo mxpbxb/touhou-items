@@ -254,6 +254,16 @@ pub fn tick(host: &mut dyn ServerHost) {
             match foe.and_then(|f| host.living(f)) {
                 Some(f) => {
                     let _ = mob.set_target(host, Some(f));
+                    // A turned horse, camel or nautilus has no blow of its own: it runs its foe down.
+                    if r.kind(host).is_some_and(|k| crate::yoshika::charges(&k.id(host)))
+                        && let Some(foe) = foe
+                        && let Some(to) = foe.position(host)
+                    {
+                        let _ = mob.move_to(host, to, 1.6);
+                        if dist(there, to) <= 3.0 {
+                            crate::sdk::SpellHost::hurt_in(host, &p.dimension, foe.id(), crate::yoshika::BITE as f32, "minecraft:mob_attack", Some(r.id()));
+                        }
+                    }
                 }
                 None => {
                     let _ = mob.set_target(host, None::<mod_api::LivingRef>);

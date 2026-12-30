@@ -10,6 +10,7 @@
 
 mod combo;
 mod enchants;
+mod endure;
 mod rope;
 mod cards;
 pub mod eye;
@@ -704,7 +705,7 @@ impl Server {
                 for (id, kind, b) in &bodies {
                     if *id == s.owner
                         || own.contains(&(*id, s.owner))
-                        || (passive(kind) && !gun::hits_anything(s.id) && !nue::is_seed(s.id) && !yoshika::touches(s.id, kind))
+                        || (passive(kind) && !gun::hits_anything(s.id) && !suwako::hits_anything(s.id) && !nue::is_seed(s.id) && !yoshika::touches(s.id, kind))
                         || ray_box(
                             s.prev,
                             dir,
@@ -1308,6 +1309,7 @@ impl ItemPart for TouhouItem {
             Some(HookId::InventoryTick),
             Some(HookId::Tooltip),
             Some(HookId::OnEntitySwing),
+            Some(HookId::DamageItem),
         ]
     }
     /// A spell card, used: cast it at whatever living thing is in sight, if its user can pay.
@@ -1320,11 +1322,19 @@ impl ItemPart for TouhouItem {
             return None;
         };
         let item = moved::id(host, event.stack);
-        if youmu::used(host, event.hand, &item, event.stack) {
-            return Some(InteractionResult::Consume);
+        if endure::spent(host, event.stack) {
+            return Some(InteractionResult::Fail);
         }
-        if script_of(&item).is_none() {
-            return matches!(items::use_item(host, &item), Flow::Cancel).then_some(InteractionResult::Consume);
+        let paid = gun::paid();
+        let used = youmu::used(host, event.hand, &item, event.stack);
+        if used || script_of(&item).is_none() {
+            let used = used || matches!(items::use_item(host, &item), Flow::Cancel);
+            if gun::paid() != paid
+                && let Some(p) = host.acting_caster()
+            {
+                endure::wear(host, &p, event.hand);
+            }
+            return used.then_some(InteractionResult::Consume);
         }
         let player = host.acting_caster()?;
         let declared = SERVER.lock().ok()?.casts.iter().any(|c| c.user == player.uuid);
@@ -1344,6 +1354,11 @@ impl ItemPart for TouhouItem {
             && (item == sakuya::KNIVES || item == murasa::ANCHOR || item == ran::CARD || item == suwako::RING || item == iku::RIBBON)
             && let Some(p) = host.casters().into_iter().find(|p| Some(p.entity_id) == event.entity)
         {
+            if endure::spent(host, event.stack) {
+                endure::say(host, &p);
+                return Flow::Continue;
+            }
+            let paid = gun::paid();
             if item == murasa::ANCHOR {
                 murasa::swing(host, &p);
             } else if item == ran::CARD {
@@ -1355,6 +1370,9 @@ impl ItemPart for TouhouItem {
             } else {
                 sakuya::throw(host, &p, true);
             }
+            if gun::paid() != paid {
+                endure::wear(host, &p, mod_api::Hand::Main);
+            }
         }
         Flow::Continue
     }
@@ -1362,6 +1380,12 @@ impl ItemPart for TouhouItem {
     fn hurt_enemy(&self, host: &mut dyn ServerHost, event: &mut HurtEnemyEvent<'_>) {
         let item = moved::id(host, event.stack);
         items::hurt_enemy(host, &item, event.entity, event.kind);
+    }
+
+    /// None of the characters' weapons breaks.
+    fn damage_item(&self, host: &mut dyn ServerHost, event: &mut mod_api::DamageItemEvent<'_>) -> Flow {
+        event.amount = endure::capped(host, event.stack, event.amount);
+        if event.amount <= 0 { Flow::Cancel } else { Flow::Continue }
     }
 
     fn release_using(&self, host: HostSide<'_>, event: &mut ReleaseUsingEvent<'_>) {
@@ -1374,10 +1398,6 @@ impl ItemPart for TouhouItem {
 
     fn inventory_tick(&self, host: &mut dyn ServerHost, event: &mut InventoryTickEvent<'_>) {
         if moved::turn(host, event.slot, event.stack) {
-            return;
-        }
-        if moved::id(host, event.stack) == eye::OLD_EYE {
-            eye::turn_eye(host, event.slot);
             return;
         }
         if youmu::carried(host, event.slot, event.stack) {
@@ -1786,8 +1806,8 @@ impl Hooks for Mod {
     fn living_death(&self, host: &mut dyn ServerHost, event: &mut mod_api::LivingDeathEvent<'_>) -> Flow {
         if seiga::is_zombie(event.kind) {
             seiga::died(host, event.entity, event.kind);
-            yoshika::died(host, event.entity);
         }
+        yoshika::died(host, event.entity);
         Flow::Continue
     }
 
@@ -1865,6 +1885,10 @@ impl Hooks for Mod {
         host: &mut dyn ServerHost,
         event: &mut EntityJoinLevelEvent<'_>,
     ) -> Flow {
+        // Sakuya's bundle is never on the ground: whoever has it is given it anew, so one picked up is a copy.
+        if event.kind == "minecraft:item" && sakuya::is_bundle(host, event.entity as u32) {
+            return Flow::Cancel;
+        }
         sakuya::joined(host, event.entity as u32);
         yoshika::joined(host, event.entity as u32);
         torch::entity_join_level(host, event)

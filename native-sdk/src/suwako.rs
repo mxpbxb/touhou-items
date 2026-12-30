@@ -30,6 +30,14 @@ const FROG_DAMAGE: f32 = 20.0;
 const FROG_REACH: f64 = 3.4;
 const STANDS: u32 = 100;
 
+/// The ring's own shots.
+static OURS: LazyLock<Mutex<std::collections::HashSet<u32>>> = LazyLock::new(Default::default);
+
+/// Whether shot `id` is one of the ring's, which hit villagers and animals too, as the ring does.
+pub fn hits_anything(id: u32) -> bool {
+    OURS.lock().is_ok_and(|o| o.contains(&id))
+}
+
 struct Ring {
     entity: u32,
     dimension: String,
@@ -103,7 +111,7 @@ pub fn shoot(host: &mut dyn ServerHost, p: &Caster) {
     let side = angle(p.yaw + 90.0, 0.0);
     let up = angle(p.yaw, p.pitch - 90.0);
     let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0) + look * 0.8;
-    crate::fire_now(&p.dimension, p.entity_id as u32, |f| {
+    let ids = crate::fire_now(&p.dimension, p.entity_id as u32, |f| {
         for i in 0..12 {
             let (sin, cos) = (std::f64::consts::TAU * f64::from(i) / 12.0).sin_cos();
             let off = side * (cos * 0.9) + up * (sin * 0.9);
@@ -113,6 +121,12 @@ pub fn shoot(host: &mut dyn ServerHost, p: &Caster) {
             f.shot(from + off, way, 0.0, 0.9, 1.5, 0.05, V3::ZERO, d);
         }
     });
+    if let Ok(mut o) = OURS.lock() {
+        if o.len() > 4096 {
+            o.clear();
+        }
+        o.extend(ids);
+    }
     sound(host, p, "minecraft:block.bell.use", 1.8);
 }
 
@@ -155,7 +169,7 @@ fn fly(host: &mut dyn ServerHost, p: &Caster, r: &mut Ring) -> bool {
     }
     let struck: Vec<u32> = crate::bodies(host, &r.dimension)
         .into_iter()
-        .filter(|(id, kind, _)| *id != r.entity && !kind.starts_with("alice_dolls:") && !crate::passive(kind) && !r.hit.contains(id))
+        .filter(|(id, kind, _)| *id != r.entity && !kind.starts_with("alice_dolls:") && !r.hit.contains(id))
         .filter(|(_, _, b)| crate::ray_box(r.at, way, reach.max(1e-6), crate::grow(*b, RADIUS)).is_some())
         .map(|b| b.0)
         .collect();

@@ -54,8 +54,23 @@ pub fn tenth_buys() -> f32 {
     0.1 / VEXP_RATE
 }
 
+/// How many prices were paid since the start: the wear of a weapon goes by it.
+static PAID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn paid() -> u64 {
+    PAID.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Takes `levels` of experience, or VEXP at double, a tenth at a time as they add up.
 pub fn pay(host: &mut dyn ServerHost, p: &Caster, levels: f32) -> bool {
+    let done = take(host, p, levels);
+    if done {
+        PAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    done
+}
+
+fn take(host: &mut dyn ServerHost, p: &Caster, levels: f32) -> bool {
     if p.free {
         return true;
     }
