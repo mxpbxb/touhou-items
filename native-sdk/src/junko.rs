@@ -23,7 +23,7 @@ use crate::vec::{V3, angle, v3};
 
 pub const STEAL_TAG: &str = "thkaguyamod.junko_steal";
 pub const PURIFY_TAG: &str = "thkaguyamod.junko_fire";
-/// On her while she steals and has room, with her reach in tenths of a block after it.
+/// On her while she steals, with her reach in tenths of a block after it.
 const STEALING: &str = "thkaguyamod.stealing.";
 /// Shots another mod took for her, to add to hers.
 const STOLEN: &str = "thkaguyamod.stolen.";
@@ -39,11 +39,10 @@ const PURIFY_TENTHS: u32 = 8;
 const PURIFY_LEVELS: f32 = 0.4;
 const PURIFY_HUNGER: i32 = 8;
 const DAMAGE: f32 = 10.0;
-/// She holds this much at the most.
-const MOST: u32 = 200;
-/// At most this many shots go out: what is over makes each hit harder, up to [`DAMAGE_MOST`].
+/// With this many held, her other danmaku is as strong as they make it.
+const FULL: u32 = 200;
+/// At most this many shots go out: what is over makes each hit harder.
 const SHOTS_MOST: u32 = 120;
-const DAMAGE_MOST: f32 = 25.0;
 /// So many of Arcadian Dream's bullets are worth one shot: it fires them by the hundred.
 const ARCADIAN: u32 = 3;
 /// What a full store adds to all her danmaku while she holds it.
@@ -76,16 +75,15 @@ const LET_GO: u64 = 6;
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Power {
     radius: f64,
-    most: u32,
     gather: u32,
     more: f32,
 }
 
 fn power(awake: bool) -> Power {
     if awake {
-        Power { radius: 4.0, most: MOST, gather: 40, more: 1.0 }
+        Power { radius: 4.0, gather: 40, more: 1.0 }
     } else {
-        Power { radius: 3.0, most: MOST, gather: 60, more: 0.5 }
+        Power { radius: 3.0, gather: 60, more: 0.5 }
     }
 }
 
@@ -96,7 +94,6 @@ struct Her {
     was: V3,
     now: V3,
     radius: f64,
-    most: u32,
     until: u64,
     ready: u64,
     stored: u32,
@@ -145,15 +142,12 @@ pub fn steal(shots: &mut [Shot], dimension: &str) {
     let Ok(mut hers) = HERS.lock() else { return };
     for (_, h) in hers.iter_mut().filter(|(_, h)| h.until > now && h.dimension == dimension) {
         for s in shots.iter_mut() {
-            if h.stored >= h.most {
-                break;
-            }
             if s.dead || !s.solid() || s.laser != laser::NONE || s.form == form::FAMILIAR || s.owner == h.me {
                 continue;
             }
             if passes(h.was, h.now, s.prev, s.pos, h.radius) {
                 s.dead = true;
-                h.stored += 1;
+                h.stored = h.stored.saturating_add(1);
             }
         }
     }
@@ -164,7 +158,7 @@ pub fn steal(shots: &mut [Shot], dimension: &str) {
 static BULLETS: LazyLock<Mutex<HashMap<(u32, u32), V3>>> = LazyLock::new(Default::default);
 
 /// Takes up to `room` of them that went past `h`: how many.
-fn take_bullets(host: &mut dyn ServerHost, h: &Her, room: u32) -> (u32, u32) {
+fn take_bullets(host: &mut dyn ServerHost, h: &Her) -> (u32, u32) {
     // As far as a fast one goes in a tick, past her reach.
     let near = crate::foreign::near(host, &h.dimension, h.now, h.radius + 5.0, h.me);
     let Ok(mut known) = BULLETS.lock() else { return (0, h.crumbs) };
@@ -175,7 +169,7 @@ fn take_bullets(host: &mut dyn ServerHost, h: &Her, room: u32) -> (u32, u32) {
         let (e, pos) = (b.entity, b.pos);
         // New to her: where its motion says it came from.
         let from = old.get(&e.id()).copied().unwrap_or(pos - b.motion);
-        if took < room && passes(h.was, h.now, from, pos, h.radius) && e.remove(host, mod_api::RemovalReason::Discarded) {
+        if passes(h.was, h.now, from, pos, h.radius) && e.remove(host, mod_api::RemovalReason::Discarded) {
             if b.arcadian {
                 crumbs += 1;
                 if crumbs >= ARCADIAN {
@@ -223,9 +217,9 @@ impl Shape {
     }
 }
 
-/// How many go out, of `stored`, gathered to `share` of the most.
+/// How many go out, of `stored`, gathered to `share` of the time it takes.
 fn count(stored: u32, share: f32, more: f32) -> u32 {
-    stored + (stored as f32 * more * share.clamp(0.0, 1.0)).round() as u32
+    stored.saturating_add((stored as f32 * more * share.clamp(0.0, 1.0)).round() as u32)
 }
 
 /// Point `t` (0 to 1) round a five-pointed star, across and up.
@@ -280,12 +274,12 @@ fn purify(f: &mut Fire<'_>, shape: Shape, n: u32, from: V3, look: V3, damage: f3
 /// How many shots `n` make, and what each does.
 fn packed(n: u32) -> (u32, f32) {
     let shots = n.min(SHOTS_MOST);
-    (shots, (DAMAGE * n as f32 / shots.max(1) as f32).min(DAMAGE_MOST))
+    (shots, DAMAGE * n as f32 / shots.max(1) as f32)
 }
 
 /// What the danmaku she holds makes of all else `owner` fires.
 fn held(stored: u32) -> f32 {
-    1.0 + HELD_BONUS * (stored as f32 / MOST as f32).min(1.0)
+    1.0 + HELD_BONUS * (stored as f32 / FULL as f32).min(1.0)
 }
 
 pub fn holding(owner: u32) -> f32 {
@@ -427,13 +421,13 @@ pub fn tick(host: &mut dyn ServerHost) {
         h.was = if far { middle } else { h.now };
         h.now = middle;
         h.dimension.clone_from(&p.dimension);
-        (h.radius, h.most) = (with.radius, with.most);
+        h.radius = with.radius;
         if h.until > now && !far {
-            let (took, crumbs) = take_bullets(host, &h, with.most.saturating_sub(h.stored + stolen));
+            let (took, crumbs) = take_bullets(host, &h);
             stolen += took;
             h.crumbs = crumbs;
         }
-        h.stored = (h.stored + stolen).min(with.most.max(h.stored));
+        h.stored = h.stored.saturating_add(stolen);
         // Running into what she would steal costs her some of it.
         if hurt.contains(&me) && h.until > now && h.stored > 0 && now >= h.struck + LOSS_REST {
             let lost = loss(h.stored);
@@ -499,13 +493,13 @@ pub fn tick(host: &mut dyn ServerHost) {
             if h.stored != h.told || ((h.until - now) % 20 == 0 && now >= h.struck + 30) {
                 h.told = h.stored;
                 let left = (h.until - now).div_ceil(20);
-                bar(host, p, format!("Stealing danmaku: {} of {} held, {left}s", h.stored, with.most));
+                bar(host, p, format!("Stealing danmaku: {} held, {left}s", h.stored));
             }
         } else if h.until == now && now > 0 {
             bar(host, p, format!("Steal Danmaku over: {} held", h.stored));
         }
         h.sneaking = p.sneaking;
-        let want = (h.until > now && h.stored < h.most).then(|| format!("{STEALING}{}", (h.radius * 10.0) as u32));
+        let want = (h.until > now).then(|| format!("{STEALING}{}", (h.radius * 10.0) as u32));
         for t in tags.iter().filter(|t| t.starts_with(STEALING) && want.as_ref() != Some(t)) {
             let _ = e.remove_tag(host, t);
         }
@@ -571,7 +565,7 @@ mod tests {
     fn a_full_store_hits_harder_and_never_floods() {
         assert_eq!(packed(12), (12, 10.0));
         assert_eq!(packed(240), (120, 20.0));
-        assert_eq!(packed(400), (120, 25.0));
+        assert_eq!(packed(2400), (120, 200.0));
         assert_eq!((held(0), held(100), held(200)), (1.0, 1.25, 1.5));
     }
 

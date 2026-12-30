@@ -101,6 +101,8 @@ const BEST_IN: u32 = 40;
 /// Those that scavenge, wherever she is, and how many of them come to one thing she killed.
 const SCAVENGERS: [u8; 3] = [bugs::COCKROACH, bugs::LEAFCUTTER_ANT, bugs::ANT_QUEEN];
 const AT_ONCE: usize = 3;
+/// One that stings or scavenges and has had nothing to do for so long goes home, but for the best.
+const IDLE: u64 = 120 * 20;
 /// Between two mouthfuls.
 const FEEDS: u64 = 20;
 /// How long a fly is held before she is fed it: they are better sent.
@@ -195,6 +197,11 @@ fn lasts(kind: u8) -> u8 {
         Job::Bleed => [1, 20, 20],
     };
     if super_rare(kind) { most } else if rare(kind) { rarely } else { plain }
+}
+
+/// What one that lasts `now` has done, taking over from one that had done `done` of `before`.
+fn takes_over(done: u8, before: u8, now: u8) -> u8 {
+    (u16::from(done) * u16::from(now) / u16::from(before.max(1))) as u8
 }
 
 /// How much of a hit one stops; those that sting stop none.
@@ -320,6 +327,8 @@ struct Bugs {
     grip: Vec<u8>,
     /// How often each has stung or fed her, by its place in `kinds`; none said is never.
     done: Vec<u8>,
+    /// Since when each has had nothing to do; none, until it is next looked at.
+    busy: Vec<u64>,
 }
 
 struct State {
@@ -433,6 +442,9 @@ impl Bugs {
     fn does(&mut self, i: usize) -> u8 {
         self.done.resize(self.kinds.len(), 0);
         self.done[i] = self.done[i].saturating_add(1);
+        if let Some(t) = self.busy.get_mut(i) {
+            *t = 0;
+        }
         self.done[i]
     }
 
@@ -445,12 +457,15 @@ impl Bugs {
         kind
     }
 
-    /// Those that have stung enough leave, once they are back.
+    /// Those that have stung enough leave, once they are back, and those left with nothing to do.
     fn retire(&mut self, now: u64) {
         self.dives.retain(|d| now < d.2);
+        self.busy.resize(self.kinds.len(), 0);
+        self.busy.iter_mut().filter(|t| **t == 0).for_each(|t| *t = now.max(1));
         for i in (0..self.kinds.len()).rev() {
             let spent = job(self.kinds[i]) == Job::Sting && self.done.get(i).is_some_and(|n| *n >= lasts(self.kinds[i]));
-            if spent && !self.dives.iter().any(|d| usize::from(d.0) == i) {
+            let idle = matches!(job(self.kinds[i]), Job::Sting | Job::Scavenge) && !super_rare(self.kinds[i]) && now >= self.busy[i] + IDLE;
+            if (spent || idle) && !self.dives.iter().any(|d| usize::from(d.0) == i) {
                 self.lose(i);
             }
         }
@@ -588,6 +603,9 @@ impl Bugs {
         }
         if i < self.done.len() {
             self.done.remove(i);
+        }
+        if i < self.busy.len() {
+            self.busy.remove(i);
         }
         if held(self.kinds[i]).is_some() {
             let before = self.kinds[..i].iter().filter(|k| held(**k).is_some()).count();
@@ -1086,11 +1104,13 @@ pub fn tick(host: &mut dyn ServerHost) {
                 flies: Vec::new(),
                 grip: Vec::new(),
                 done: Vec::new(),
+                busy: Vec::new(),
             });
             // Turned off: those about her go home.
             if b.comes && !comes {
                 b.kinds.clear();
                 b.done.clear();
+                b.busy.clear();
                 b.flies.clear();
                 b.grip.clear();
                 b.dives.clear();
@@ -1105,9 +1125,11 @@ pub fn tick(host: &mut dyn ServerHost) {
                 b.hunts = hunts;
                 // A stranger here goes home, and one that lives here comes.
                 if let Some(i) = b.kinds.iter().position(|k| !live.contains(k) && !stays(*k)) {
+                    let before = lasts(b.kinds[i]);
                     b.kinds[i] = pick(&mut s.rng, live, job(b.kinds[i]));
+                    // It has as much left as the one it takes over from.
                     if let Some(n) = b.done.get_mut(i) {
-                        *n = 0;
+                        *n = takes_over(*n, before, lasts(b.kinds[i]));
                     }
                 }
             }
@@ -1292,7 +1314,7 @@ mod tests {
 
     #[test]
     fn one_lost_leaves_the_others_their_dives() {
-        let mut b = Bugs { me: 1, dimension: String::new(), comes: true, hunts: false, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], kinds: vec![1, 0, 1, 14], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![(0, 5, 9), (2, 5, 9)] };
+        let mut b = Bugs { me: 1, dimension: String::new(), comes: true, hunts: false, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], kinds: vec![1, 0, 1, 14], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![(0, 5, 9), (2, 5, 9)] };
         assert_eq!(b.lose(1), 0);
         assert_eq!(b.dives, vec![(0, 5, 9), (1, 5, 9)]);
         b.lose(0);
@@ -1300,7 +1322,7 @@ mod tests {
     }
 
     fn swarm(me: u32, kinds: Vec<u8>) -> Bugs {
-        Bugs { me, dimension: String::new(), comes: true, hunts: true, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], kinds, natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] }
+        Bugs { me, dimension: String::new(), comes: true, hunts: true, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], kinds, natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] }
     }
 
     #[test]
@@ -1359,6 +1381,21 @@ mod tests {
         }
         assert_eq!(b.kinds, [DRAGONFLY, MOSQUITO]);
         assert!(b.feed(4 * FEEDS).is_some() && b.kinds == [DRAGONFLY] && b.done == [1]);
+    }
+
+    #[test]
+    fn those_with_nothing_to_do_go_home() {
+        use bugs::*;
+        let queen = best(Job::Sting).unwrap();
+        let mut b = swarm(1, vec![BEE, MONARCH, COCKROACH, queen, BEE]);
+        b.retire(10);
+        b.does(4);
+        b.retire(500);
+        b.retire(10 + IDLE);
+        assert!(b.kinds == [MONARCH, queen, BEE] && b.busy.len() == 3, "{:?}", b.kinds);
+        b.retire(500 + IDLE);
+        assert_eq!(b.kinds, [MONARCH, queen]);
+        assert_eq!((takes_over(4, 8, 16), takes_over(12, 16, 8), takes_over(0, 8, 8)), (8, 6, 0));
     }
 
     #[test]
@@ -1539,7 +1576,7 @@ mod tests {
 
     #[test]
     fn they_join_a_hard_hit_of_hers_only() {
-        let bug = |me| Bugs { me, dimension: String::new(), comes: true, hunts: false, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], kinds: vec![1; 3], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] };
+        let bug = |me| Bugs { me, dimension: String::new(), comes: true, hunts: false, catch_at: 0, feed_at: 0, sip_at: 0, flies: vec![], grip: vec![], done: vec![], busy: vec![], kinds: vec![1; 3], natives: &[1], next: 0, stop_at: 0, sting_at: 0, dives: vec![] };
         {
             let mut s = STATE.lock().unwrap();
             s.by.insert(5, bug(66_001));

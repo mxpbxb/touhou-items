@@ -6,6 +6,7 @@
 //! - Suwako's great stone frog, that drops in front of her (`suwako`).
 //! - Tenshi's lava, that breaks out of the ground around her (`tenshi`).
 //! - Remilia's Scarlet Sign "Scarlet Meister": a wide sweep of great red shots, each trailing small ones.
+//! - Jo'on's "Queen of Bubble": golden bubbles spiral out all around her.
 //! - Flandre's Taboo "Cranberry Trap": two rings around what she looks at close in on it.
 //! - Letty's "Winter Sign": rings of ice burst out all around her, and freeze as Cirno's do.
 //! - Koakuma's "Little Devil's Updraft": rings of red and purple shots, one above another as they
@@ -29,6 +30,7 @@ use crate::vec::{V3, angle, v3};
 
 pub const BARRIER_TAG: &str = "thkaguyamod.yukari_fire";
 pub const MEISTER_TAG: &str = "thkaguyamod.remilia_fire";
+pub const QUEEN_TAG: &str = "thkaguyamod.joon_fire";
 pub const TRAP_TAG: &str = "thkaguyamod.flandre_fire";
 pub const WINTER_TAG: &str = "thkaguyamod.letty_fire";
 pub const NEEDLE_TAG: &str = "thkaguyamod.seija_fire";
@@ -39,7 +41,7 @@ pub const TENKO_TAG: &str = "thkaguyamod.ran_fire";
 pub const FROG_TAG: &str = "thkaguyamod.suwako_frog";
 pub const LAVA_TAG: &str = "thkaguyamod.tenshi_lava";
 pub const RISE_TAG: &str = "thkaguyamod.koakuma_fire";
-const TAGS: [&str; 12] = [RISE_TAG, FROG_TAG, LAVA_TAG, TENKO_TAG, BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
+const TAGS: [&str; 13] = [QUEEN_TAG, RISE_TAG, FROG_TAG, LAVA_TAG, TENKO_TAG, BARRIER_TAG, MEISTER_TAG, TRAP_TAG, WINTER_TAG, NEEDLE_TAG, SEED_TAG, WAVE_TAG, BUTTERFLY_TAG];
 
 /// A cast costs two fifths of a level of experience (VEXP first, at double) and a food point.
 const TENTHS: u32 = 8;
@@ -50,6 +52,7 @@ const RECHARGE: u64 = 15 * 20;
 const BARRIER_DAMAGE: f32 = 4.0;
 const MEISTER_DAMAGE: f32 = 7.0;
 const MEISTER_TRAIL: f32 = 3.0;
+const QUEEN_DAMAGE: f32 = 4.0;
 const TRAP_DAMAGE: f32 = 4.0;
 /// How far off the trap closes when she looks at nothing, and its radius.
 const TRAP_AT: f64 = 8.0;
@@ -123,6 +126,18 @@ fn trap(f: &mut Fire<'_>, at: V3, boost: f32) {
             let delay = 8 + 12 * ring as i32 + i % 4 * 2;
             let d = shot_full(form::MEDIUM, tint, 0.4, TRAP_DAMAGE * boost, delay, delay + 16, 0);
             f.shot(at + out * TRAP_RADIUS, -out, 0.0, 0.25, 0.8, 0.05, V3::ZERO, d);
+        }
+    }
+}
+
+/// Five arms of bubbles, each a little further round than the one before it.
+fn bubbles(f: &mut Fire<'_>, at: V3, yaw: f32, boost: f32) {
+    for step in 0..14 {
+        for arm in 0..5 {
+            let out = angle(yaw + 72.0 * arm as f32 + 11.0 * step as f32, 6.0 * ((step % 3) - 1) as f32);
+            let delay = 2 * step;
+            let d = shot_full(form::CIRCLE, color::YELLOW, 0.4, QUEEN_DAMAGE * boost, delay, delay + 50, 0);
+            f.shot(at + out * 0.8, out, 0.0, 0.5, 0.7, 0.01, V3::ZERO, d);
         }
     }
 }
@@ -278,6 +293,11 @@ fn fire(host: &mut dyn ServerHost, p: &Caster, tag: &str, now: u64) {
         MEISTER_TAG => {
             crate::fire_now(&p.dimension, me, |f| meister(f, eye + look * 0.8, p.yaw, p.pitch, boost));
             ("minecraft:entity.blaze.shoot", 0.6)
+        }
+        QUEEN_TAG => {
+            let middle = feet + v3(0.0, f64::from(p.eye_height) * 0.6, 0.0);
+            crate::fire_now(&p.dimension, me, |f| bubbles(f, middle, p.yaw, boost));
+            ("minecraft:block.bubble_column.upwards_ambient", 1.2)
         }
         WINTER_TAG => {
             let middle = feet + v3(0.0, f64::from(p.eye_height) * 0.6, 0.0);
