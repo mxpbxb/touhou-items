@@ -29,7 +29,9 @@ const SPREAD: u32 = 4;
 const RELOAD: Duration = Duration::from_millis(1500);
 /// Experience a knife costs, in levels (VEXP pays it at double).
 const LEVELS: f32 = 0.02;
-const DAMAGE: f32 = 5.0;
+/// The one thrown by aim, and each of a spread.
+const DAMAGE: f32 = 10.0;
+const SPREAD_DAMAGE: f32 = 7.0;
 const SPEED: f64 = 1.4;
 /// Ticks one is drawn back before it can be thrown, and how long it stays in a block.
 pub const DRAWN: i32 = 5;
@@ -122,7 +124,7 @@ pub fn throw(host: &mut dyn ServerHost, p: &Caster, spread: bool) {
         for i in 0..n {
             let aside = (i as f32 - (n - 1) as f32 / 2.0) * 7.0;
             let way = if spread { angle(p.yaw + aside, p.pitch) } else { look };
-            let d = shot_full(form::SILVER, color::BLUE, 0.3, DAMAGE, 0, if spread { 50 } else { FLIES }, 0);
+            let d = shot_full(form::SILVER, color::BLUE, 0.3, if spread { SPREAD_DAMAGE } else { DAMAGE }, 0, if spread { 50 } else { FLIES }, 0);
             f.shot(from, way, 0.0, SPEED, SPEED, 0.0, V3::ZERO, d);
         }
     });
