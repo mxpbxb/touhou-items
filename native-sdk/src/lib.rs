@@ -1515,7 +1515,7 @@ impl ItemPart for TouhouItem {
             event.lines.push((Text::literal(line), 0xFFAAAAAA));
         }
         let lines: &[&str] = match moved::id(host, event.stack).as_str() {
-            "lunatic:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
+            "lunatic:roukanken" => &["Use and let go at once: a weak arc of danmaku", "Hold and let go: dash, for a quarter level (VEXP first, at double) and 5 food points, saturation first", "Two Swords: use to parry"],
             "lunatic:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
             "thkaguyamod:third_eye" => &["Use: an orb of danmaku", "Where it strikes, a scan shows enemies and chests within 24 blocks and ores within 16, through walls, for 10 seconds"],
             suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],

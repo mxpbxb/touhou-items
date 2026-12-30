@@ -1,5 +1,5 @@
-//! Youmu's swords. A click of the Roukanken throws a weak arc of danmaku; held and let go, it dashes
-//! as it does for anyone. Two Swords (Lunatic's Magic page asks with [`TWIN_TAG`]) puts a Hakurouken
+//! Youmu's swords. The Roukanken let go at once throws a weak arc of danmaku; held first, it dashes.
+//! Both are anyone's. Two Swords (Lunatic's Magic page asks with [`TWIN_TAG`]) puts a Hakurouken
 //! of its own in her off hand for a while: then a click parries, and danmaku that reaches her in that
 //! moment goes back to who fired it, and her phantom half goes after them. Touhou Mobs keeps its own
 //! shots, so it reads [`PARRYING`] on her, turns them itself, and says whose they were ([`PARRIED`]).
@@ -49,8 +49,12 @@ const BACK_TICKS: i32 = 80;
 const ARC_DAMAGE: f32 = 2.5;
 const ARC_WAIT: Duration = Duration::from_millis(600);
 const ARC_LEVELS: f32 = 0.02;
-/// A click is let go sooner than this: with her the sword dashes only when held longer.
+/// Let go sooner than this, the sword throws its arc; later, it dashes.
 pub const DASH_HELD: i32 = 8;
+/// A dash: five food points, saturation first, and a quarter level, or twice that of VEXP first.
+const DASH_HUNGER: i32 = 40;
+const DASH_TENTHS: u32 = 5;
+const DASH_LEVELS: f32 = 0.25;
 
 const GHOST_TICKS: u64 = 10 * 20;
 const GHOST_EVERY: u64 = 20;
@@ -216,9 +220,6 @@ pub fn used(host: &mut dyn ServerHost, hand: Hand, item: &str, stack: &ItemStack
     }
     let Some(p) = host.acting_caster() else { return false };
     if !twin(p.uuid) {
-        if !off && has_tag(host, p.entity_id as u32, YOUMU_TAG) {
-            arc(host, &p, item);
-        }
         return off;
     }
     let opens = {
@@ -244,12 +245,38 @@ pub fn used(host: &mut dyn ServerHost, hand: Hand, item: &str, stack: &ItemStack
     true
 }
 
-/// Her click with the long sword: a weak arc of danmaku.
-fn arc(host: &mut dyn ServerHost, p: &Caster, item: &str) {
-    if !cooled(p.uuid, "youmu_arc", ARC_WAIT) || p.game_mode != 1 && !crate::gun::pay(host, p, ARC_LEVELS) {
+fn poor(host: &mut dyn ServerHost, p: &Caster) {
+    if cooled(p.uuid, "youmu_xp", Duration::from_secs(2)) {
+        say(host, p, "Needs experience or VEXP");
+    }
+}
+
+/// The long sword let go after `held` ticks: its arc, or how far it dashes, once paid for.
+pub fn let_go(host: &mut dyn ServerHost, p: &Caster, held: i32) -> Option<f64> {
+    if held < DASH_HELD {
+        arc(host, p);
+        return None;
+    }
+    if p.game_mode != 1 {
+        if !crate::seiga::pay_levels(host, p, DASH_TENTHS, DASH_LEVELS) {
+            poor(host, p);
+            return None;
+        }
+        hunger(host, p, DASH_HUNGER);
+    }
+    crate::endure::wear(host, p, Hand::Main);
+    Some(f64::from(held.min(20)) * 0.15)
+}
+
+/// A weak arc of danmaku. The caller has the sword's enchantments in force.
+fn arc(host: &mut dyn ServerHost, p: &Caster) {
+    if !cooled(p.uuid, "youmu_arc", ARC_WAIT) {
         return;
     }
-    let _enchants = crate::enchants::scope(host, p, item);
+    if p.game_mode != 1 && !crate::gun::pay(host, p, ARC_LEVELS) {
+        return poor(host, p);
+    }
+    crate::endure::wear(host, p, Hand::Main);
     let from = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height) - 0.15, 0.0) + angle(p.yaw, p.pitch) * 0.8;
     crate::fire_now(&p.dimension, p.entity_id as u32, |f| {
         for i in -2..=2 {
@@ -258,11 +285,6 @@ fn arc(host: &mut dyn ServerHost, p: &Caster, item: &str) {
         }
     });
     sound(host, p, "minecraft:entity.player.attack.sweep", 1.5);
-}
-
-/// Whether the dash of a sword held `held` ticks is hers to skip: that was a click.
-pub fn clicked(host: &dyn ServerHost, p: &Caster, name: &str, held: i32) -> bool {
-    name == "roukanken" && held < DASH_HELD && has_tag(host, p.entity_id as u32, YOUMU_TAG)
 }
 
 /// Whether what goes from `prev` to `pos`, `half` wide, reaches the box of one who parries.
