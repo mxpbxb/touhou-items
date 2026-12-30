@@ -36,9 +36,11 @@ pub enum Thing {
     Drill,
     /// From its owner's hand to `at`; `way` is how far its middle bows out.
     Whip,
+    /// Reimu's, circling her: `orbs` draws them, and `way.x` is what they have gathered.
+    Orbs,
 }
 
-const THINGS: [Thing; 4] = [Thing::Ring, Thing::Frog, Thing::Drill, Thing::Whip];
+const THINGS: [Thing; 5] = [Thing::Ring, Thing::Frog, Thing::Drill, Thing::Whip, Thing::Orbs];
 
 /// The particles the weapons here puff, found once as the mod starts.
 const PUFFS: [&str; 7] = ["minecraft:poof", "minecraft:crit", "minecraft:lava", "minecraft:flame", "minecraft:gust", "minecraft:electric_spark", "minecraft:cloud"];
@@ -406,6 +408,11 @@ pub fn tree() -> (Vec<[i32; 3]>, Vec<[i32; 3]>) {
 
 static TREE: LazyLock<(Vec<[i32; 3]>, Vec<[i32; 3]>)> = LazyLock::new(tree);
 
+/// Whose orbs circle, and what they have gathered.
+pub fn orbs() -> Vec<(u32, u8)> {
+    EYES.lock().map(|e| e.things.iter().filter(|t| t.0 == Thing::Orbs).map(|t| (t.1.owner, t.1.way.x.clamp(0.0, 255.0) as u8)).collect()).unwrap_or_default()
+}
+
 /// Where each phantom half is now, and the way it flies.
 pub fn ghosts(partial: f32) -> Vec<(V3, V3)> {
     EYES.lock().map(|e| e.ghosts.iter().map(|g| (g.was.lerp(g.at, f64::from(partial)), g.way)).collect()).unwrap_or_default()
@@ -453,6 +460,7 @@ pub fn draw(host: &dyn ClientHost, out: &mut dyn WorldDrawContext, partial: f32)
             Thing::Ring => RING_MODEL,
             Thing::Frog => FROG_MODEL,
             Thing::Drill => DRILL_MODEL,
+            Thing::Orbs => continue,
             Thing::Whip => {
                 let Some((was, now)) = t.hand else { continue };
                 let line = ribbon(was.lerp(now, part), at, way);
@@ -510,7 +518,7 @@ mod tests {
         assert_eq!(decode(&encode(&all)).unwrap(), all);
         assert_eq!(decode(&[]).unwrap(), []);
         assert!(decode(&[1, 2, 3]).is_none());
-        assert!(decode(&[9; RECORD]).is_none());
+        assert!(decode(&[99; RECORD]).is_none());
     }
 
     #[test]

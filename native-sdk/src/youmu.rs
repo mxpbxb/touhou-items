@@ -34,6 +34,8 @@ const OFF_HAND: i32 = -106;
 
 const TWIN_TICKS: u64 = 90 * 20;
 const TWIN_REST: u64 = 60 * 20;
+/// The least of it, when she puts the second sword away early.
+const TWIN_REST_LEAST: u64 = 5 * 20;
 /// Two food points, saturation first.
 const TWIN_HUNGER: i32 = 16;
 /// How long a parry lasts, and from one to the next.
@@ -152,6 +154,11 @@ fn lent(stack: &ItemStack) -> bool {
         Some(Tag::Compound(d)) => d.get(&LENT.into()).is_some(),
         _ => false,
     })
+}
+
+/// The rest after `left` ticks of the swords were given up.
+fn rest_after(left: u64) -> u64 {
+    (TWIN_REST * (TWIN_TICKS - left.min(TWIN_TICKS)) / TWIN_TICKS).max(TWIN_REST_LEAST)
 }
 
 fn twin(uuid: u128) -> bool {
@@ -436,11 +443,22 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
         }
         if over {
             say(host, p, "Your second sword fades");
-        } else if now % 20 == 0
-            && twin(p.uuid)
-            && (ItemPlace::PlayerSlot { player: p.uuid, slot: OFF_HAND }).stack(host).is_none_or(|s| s.count() == 0)
-        {
-            lend(host, p.uuid);
+        } else if twin(p.uuid) && !(ItemPlace::PlayerSlot { player: p.uuid, slot: OFF_HAND }).stack(host).is_some_and(|s| lent(&s)) {
+            // She put it away: it ends here, and what she had left of it comes off the wait.
+            let rest = {
+                let Ok(mut s) = STATE.lock() else { return };
+                let rest = rest_after(s.twin.remove(&p.uuid).map_or(0, |t| t.saturating_sub(now)));
+                s.boost.remove(&p.uuid);
+                s.parry.remove(&p.uuid);
+                s.open.remove(&me);
+                if p.game_mode != 1 {
+                    s.ready.insert(p.uuid, now + rest);
+                }
+                rest
+            };
+            let _ = e.remove_tag(host, PARRYING);
+            sound(host, p, "minecraft:item.armor.equip_netherite", 0.8);
+            say(host, p, format!("Second sword put away: Two Swords again in {}s", rest.div_ceil(20)));
         }
         if back && youmu {
             sound(host, p, "minecraft:block.amethyst_block.resonate", 1.4);
@@ -562,6 +580,13 @@ pub fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swords_put_away_early_are_back_sooner() {
+        assert_eq!(rest_after(0), TWIN_REST);
+        assert_eq!(rest_after(TWIN_TICKS / 2), TWIN_REST / 2);
+        assert_eq!(rest_after(TWIN_TICKS), TWIN_REST_LEAST);
+    }
 
     #[test]
     fn two_hits_do_nothing_then_both_come_back() {

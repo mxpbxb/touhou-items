@@ -60,6 +60,8 @@ mod iku;
 mod suwako;
 mod tenshi;
 mod ran;
+mod orbs;
+mod spark;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -338,6 +340,20 @@ fn fire_now(dimension: &str, owner: u32, f: impl FnOnce(&mut Fire)) -> Vec<u32> 
         server.queued.push((dimension.to_owned(), shot));
     }
     ids
+}
+
+/// Set while a shot of a sort that comes several at once does its harm: the next is not held off by
+/// the moment a hurt thing is safe for.
+static EACH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Everyone's shots but `me`'s within `reach` of `at` are gone.
+fn wipe(dimension: &str, at: V3, reach: f64, me: u32) {
+    let Ok(mut server) = SERVER.lock() else { return };
+    let gone = |s: &Shot| s.owner != me && (s.pos - at).length() <= reach;
+    if let Some(shots) = server.shots.get_mut(dimension) {
+        shots.iter_mut().filter(|s| gone(s)).for_each(|s| s.dead = true);
+    }
+    server.queued.retain(|(d, s)| d != dimension || !gone(s));
 }
 
 /// A roll of 0 up to `n`, not counting it.
@@ -654,6 +670,7 @@ impl Server {
         sakuya::guide(&*w.host, &mut w.shots, dimension);
         ran::guide(&*w.host, dimension, &mut w.shots, &bodies);
         scan::watch(&w.shots);
+        spark::guide(&*w.host, dimension, &mut w.shots);
         iku::watch(&w.shots);
 
         let halts = sakuya::halts(dimension, &players);
@@ -836,6 +853,8 @@ impl Server {
                     wriggle::hit(s.id, *id);
                     // Nue's seeds only fool an animal, and Yoshika's claws only turn a villager.
                     if !(passive(kind) && nue::is_seed(s.id) || yoshika::touches(s.id, kind)) {
+                        // Those thrown several at once each count.
+                        EACH.store(matches!(s.form, form::ORB | form::SILVER), std::sync::atomic::Ordering::Relaxed);
                         w.host.hurt_in(
                             dimension,
                             *id,
@@ -843,6 +862,7 @@ impl Server {
                             enchants::hit_kind(s.ender, kind),
                             Some(s.owner),
                         );
+                        EACH.store(false, std::sync::atomic::Ordering::Relaxed);
                     }
                     if !keep {
                         w.shots[i].dead = true;
@@ -1665,7 +1685,7 @@ impl Hooks for Mod {
         _: &RegistrationContext,
         event: &mut mod_api::RegisterRenderPipelinesEvent<'_>,
     ) {
-        for sprite in DANMAKU_SPRITES.into_iter().chain(bugs::SPRITES) {
+        for sprite in DANMAKU_SPRITES.into_iter().chain(bugs::SPRITES).chain([orbs::SPRITE]) {
             let texture = mod_api::Identifier::parse(sprite).unwrap();
             event.pipelines.push(
                 mod_api::RenderPipeline::new(
@@ -1812,6 +1832,7 @@ impl Hooks for Mod {
         dive::client_tick(host);
         seija::client_tick(host);
         scan::client_tick(host);
+        orbs::client_tick(host);
         if let Ok(mut shots) = CLIENT.lock() {
             shots.retain(|_, s| s.step());
         }
@@ -1829,6 +1850,7 @@ impl Hooks for Mod {
         dive::client_clear();
         seija::client_clear();
         scan::clear();
+        orbs::client_clear();
         if let Ok(mut shots) = CLIENT.lock() {
             shots.clear();
         }
@@ -1843,7 +1865,7 @@ impl Hooks for Mod {
         scan::draw(host, event.draw, event.view.partial_tick);
         let ghosts = props::ghosts(event.view.partial_tick);
         let Ok(shots) = CLIENT.lock() else { return };
-        if shots.is_empty() && ghosts.is_empty() && !bugs::any() {
+        if shots.is_empty() && ghosts.is_empty() && !bugs::any() && !orbs::any() {
             return;
         }
         let Some(camera) = host.camera() else { return };
@@ -1861,11 +1883,18 @@ impl Hooks for Mod {
         let mut knives = Vec::new();
         let mut swarm = bugs::Batch::new();
         bugs::draw(host, &mut swarm, event.view.partial_tick, right, up);
+        orbs::draw(host, &mut swarm, event.view.partial_tick);
         for s in shots.values() {
             if matches!(s.form, form::BUG | form::BUG_MORE) && s.count >= 0 {
                 let at = s.prev.lerp(s.pos, f64::from(event.view.partial_tick));
                 let time = f64::from(s.count) + f64::from(event.view.partial_tick) + f64::from(s.id % 64);
                 bugs::one(&mut swarm, s.color + 16 * (s.form - form::BUG), at, s.motion, time, bugs::shade(host, at).max(0.6), right, up);
+                continue;
+            }
+            if s.form == form::ORB && s.count >= 0 {
+                let at = s.prev.lerp(s.pos, f64::from(event.view.partial_tick));
+                let time = f64::from(s.count) + f64::from(event.view.partial_tick);
+                orbs::one(&mut swarm, at, time * 0.5, f64::from(s.size), bugs::shade(host, at).max(0.6));
                 continue;
             }
             if s.form == form::SILVER && s.count >= 0 {
@@ -1919,6 +1948,8 @@ impl Hooks for Mod {
             chen::tick(host);
             ran::tick(host);
             scan::tick(host);
+            orbs::tick(host, &mut drawn);
+            spark::tick(host);
             dive::tick(host);
             suwako::tick(host, &mut drawn);
             tenshi::tick(host, &mut drawn);
@@ -1967,6 +1998,9 @@ impl Hooks for Mod {
                 combo::Hit::Held => return Flow::Cancel,
             }
         }
+        if EACH.load(std::sync::atomic::Ordering::Relaxed) {
+            event.container.set_post_attack_invulnerability_ticks(0);
+        }
         meiling::punched(event);
         let amount = event.container.new_damage();
         let amount = seija::harm(event.entity as u32, event.source.damage_type, amount);
@@ -1987,6 +2021,7 @@ impl Hooks for Mod {
         event.container.set_new_damage(left);
         if left > 0.0 && causing != 0 && causing != event.entity {
             junko::struck(event.entity as u32);
+            orbs::struck(event.entity as u32);
         }
         wriggle::struck(event.source.causing, event.entity as u32, left);
         Flow::Continue
@@ -2016,6 +2051,8 @@ impl Hooks for Mod {
         chen::forget();
         ran::forget();
         scan::forget();
+        orbs::forget();
+        spark::forget();
         dive::forget();
         suwako::forget();
         tenshi::forget();
@@ -2053,6 +2090,21 @@ impl Hooks for Mod {
 
     fn village_siege(&self, host: &mut dyn ServerHost, event: &mut VillageSiegeEvent<'_>) -> Flow {
         torch::village_siege(host, event)
+    }
+
+    /// A bomb in Marisa's hands (`spark`); it goes on to do what it does.
+    fn right_click_item(&self, host: HostSide<'_>, event: &mut mod_api::RightClickItemEvent<'_>) -> Flow {
+        if let HostSide::Server(host) = host {
+            spark::used(host, event.click.stack);
+        }
+        Flow::Continue
+    }
+
+    /// Seiga's and Yoshika's friends leave players, dolls and each other alone.
+    fn living_change_target(&self, host: &dyn Host, event: &mut mod_api::LivingChangeTargetEvent<'_>) -> Flow {
+        let Some(target) = event.new_target.map(|t| t.entity()) else { return Flow::Continue };
+        let kind = target.kind(host).map(|k| k.id(host)).unwrap_or_default();
+        if seiga::leaves(event.mob.entity().id(), target.id(), &kind) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {

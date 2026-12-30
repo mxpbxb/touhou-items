@@ -46,6 +46,8 @@ pub mod form {
     pub const BUG_MORE: u8 = 21;
     /// Sakuya's own knives: drawn as the silver knife itself, and they stick in what they strike.
     pub const SILVER: u8 = 22;
+    /// One of Reimu's yin-yang orbs (`orbs`).
+    pub const ORB: u8 = 23;
     pub const PHANTOM: u8 = 26;
     pub const AMULET: u8 = 27;
     pub const KNIFE: u8 = 28;

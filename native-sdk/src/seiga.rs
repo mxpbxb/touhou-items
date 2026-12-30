@@ -40,8 +40,11 @@ const LEVELS: f32 = 0.4;
 /// Hunger put on per cast: 0.25 exhaustion a tick for 8 ticks, half a food point.
 const HUNGER: (u8, i32) = (49, 8);
 const EXHAUSTION_PER_TICK: f32 = 0.5;
-const ZOMBIES: [&str; 5] =
-    ["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:zombified_piglin"];
+const ZOMBIES: [&str; 6] =
+    ["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:zombified_piglin", ZOGLIN];
+const ZOGLIN: &str = "minecraft:zoglin";
+/// What a zoglin of hers hits for as it runs a foe down; Yoshika's hit harder.
+const ZOGLIN_BITE: f32 = 6.0;
 const MAX_RAISED: usize = 6;
 const MARK_TICKS: u64 = 40;
 const GUARD: f64 = 16.0;
@@ -167,6 +170,10 @@ pub fn died(host: &mut dyn ServerHost, id: u32, kind: &str) {
         let _ = r.add_tag(host, RAISED_TAG);
         let _ = r.add_tag(host, &format!("{OWNER_TAG}{uuid:x}"));
         let _ = r.add_tag(host, if day { DAY_TAG } else { NIGHT_TAG });
+    }
+    // Friends from its first tick.
+    if let Ok(mut r) = RAISED.lock() {
+        r.insert(new, uuid);
     }
     host.action_bar(uuid, Text::literal("A jiang shi rises for you"));
 }
@@ -297,13 +304,17 @@ pub fn tick(host: &mut dyn ServerHost) {
                 Some(f) => {
                     let _ = mob.set_target(host, Some(f));
                     // A turned horse, camel or nautilus has no blow of its own: it runs its foe down.
-                    if r.kind(host).is_some_and(|k| crate::yoshika::charges(&k.id(host)))
+                    if r.kind(host).is_some_and(|k| {
+                            let kind = k.id(host);
+                            kind == ZOGLIN || crate::yoshika::charges(&kind)
+                        })
                         && let Some(foe) = foe
                         && let Some(to) = foe.position(host)
                     {
                         let _ = mob.move_to(host, to, 1.6);
                         if dist(there, to) <= 3.0 {
-                            crate::sdk::SpellHost::hurt_in(host, &p.dimension, foe.id(), crate::yoshika::BITE as f32, "minecraft:mob_attack", Some(r.id()));
+                            let bite = if tags.iter().any(|t| t == crate::yoshika::TURNED_TAG) { crate::yoshika::BITE as f32 } else { ZOGLIN_BITE };
+                            crate::sdk::SpellHost::hurt_in(host, &p.dimension, foe.id(), bite, "minecraft:mob_attack", Some(r.id()));
                         }
                     }
                 }
@@ -324,6 +335,12 @@ pub fn tick(host: &mut dyn ServerHost) {
 
 fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+}
+
+/// Whether `mob` is raised and would go for one it must leave alone: a player, another of them, or a
+/// doll. A zoglin picks its own foes.
+pub fn leaves(mob: u32, target: u32, kind: &str) -> bool {
+    RAISED.lock().is_ok_and(|r| r.contains_key(&mob) && (kind == "minecraft:player" || kind.starts_with("alice_dolls:") || r.contains_key(&target)))
 }
 
 /// Jiang shi never hurt players or each other, and their owner never hurts them. Read from what
@@ -376,7 +393,7 @@ mod tests {
 
     #[test]
     fn only_zombie_kinds() {
-        assert!(is_zombie("minecraft:husk"));
+        assert!(is_zombie("minecraft:husk") && is_zombie("minecraft:zombified_piglin") && is_zombie(ZOGLIN));
         assert!(!is_zombie("minecraft:skeleton"));
     }
 }

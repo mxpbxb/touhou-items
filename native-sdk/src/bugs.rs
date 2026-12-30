@@ -203,7 +203,7 @@ fn frame(way: V3) -> (V3, V3, V3) {
 /// A box of the game's own sort, `size` wide, high and long, its texture at `at` of a sheet `sheet`
 /// big: `nose` is the middle of its front, `k` a pixel.
 #[allow(clippy::too_many_arguments)]
-fn cube(out: &mut Batch, tex: &'static str, nose: V3, axes: (V3, V3, V3), size: [f32; 3], at: [f32; 2], sheet: [f32; 2], k: f64, argb: u32) {
+pub fn cube(out: &mut Batch, tex: &'static str, nose: V3, axes: (V3, V3, V3), size: [f32; 3], at: [f32; 2], sheet: [f32; 2], k: f64, argb: u32) {
     let (f, r, u) = axes;
     let [w, h, d] = size;
     let [x, y] = at;

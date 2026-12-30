@@ -21,7 +21,7 @@ pub const ZOMBIE_TAG: &str = "thkaguyamod.zombie";
 pub const TURNED_TAG: &str = "thkaguyamod.turned";
 const VILLAGER: &str = "minecraft:villager";
 /// What each she turns becomes until it is itself again. The first two walk and fight as zombies.
-const FORMS: [(&str, &str); 8] = [
+const FORMS: [(&str, &str); 11] = [
     (VILLAGER, ZOMBIE_VILLAGER),
     ("minecraft:wandering_trader", ZOMBIE_VILLAGER),
     ("minecraft:horse", "minecraft:zombie_horse"),
@@ -30,6 +30,9 @@ const FORMS: [(&str, &str); 8] = [
     ("minecraft:camel", "minecraft:camel_husk"),
     ("minecraft:nautilus", "minecraft:zombie_nautilus"),
     ("minecraft:pig", "minecraft:zombified_piglin"),
+    ("minecraft:piglin", "minecraft:zombified_piglin"),
+    ("minecraft:piglin_brute", "minecraft:zombified_piglin"),
+    ("minecraft:hoglin", "minecraft:zoglin"),
 ];
 const ZOMBIE_VILLAGER: &str = "minecraft:zombie_villager";
 /// What a turned one hits for: four times a zombie's own.
@@ -181,7 +184,7 @@ fn zombie_of(was: &Compound) -> Compound {
 }
 
 fn child(was: &Compound) -> bool {
-    matches!(was.get(&"Age".into()), Some(Tag::Int(n)) if *n < 0)
+    matches!(was.get(&"Age".into()), Some(Tag::Int(n)) if *n < 0) || matches!(was.get(&"IsBaby".into()), Some(Tag::Byte(n)) if *n != 0)
 }
 
 fn turn_villager(host: &mut dyn ServerHost, p: &Caster, id: u32) {

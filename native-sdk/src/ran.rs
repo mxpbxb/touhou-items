@@ -174,6 +174,13 @@ fn chosen(host: &mut dyn ServerHost, p: &Caster, eye: V3, look: V3) -> Vec<u32> 
     first.into_iter().chain(rest.into_iter().filter(|id| Some(*id) != first)).collect()
 }
 
+/// Shots `ids` of another of her sort run down what is before `p` as seekers do.
+pub fn seek(host: &mut dyn ServerHost, p: &Caster, ids: &[u32]) {
+    let eye = V3::from_array(p.position) + v3(0.0, f64::from(p.eye_height), 0.0);
+    let prey = chosen(host, p, eye, angle(p.yaw, p.pitch));
+    hunt(p, Kind::Seeker, ids, &prey);
+}
+
 /// The attack key.
 pub fn seekers(host: &mut dyn ServerHost, p: &Caster) {
     if !cooled(p.uuid, "ran_seekers", Duration::from_millis(600)) || !pays(host, p, SEEKER_LEVELS) {
