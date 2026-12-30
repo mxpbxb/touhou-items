@@ -41,6 +41,7 @@ mod seiga;
 pub mod seija;
 mod cirno;
 mod signature;
+mod scan;
 mod study;
 mod tome;
 mod shot;
@@ -652,6 +653,7 @@ impl Server {
         let mut w = World::new(host, dimension, shots, self.next_id);
         sakuya::guide(&*w.host, &mut w.shots, dimension);
         ran::guide(&*w.host, dimension, &mut w.shots, &bodies);
+        scan::watch(&w.shots);
         iku::watch(&w.shots);
 
         let halts = sakuya::halts(dimension, &players);
@@ -1515,6 +1517,7 @@ impl ItemPart for TouhouItem {
         let lines: &[&str] = match moved::id(host, event.stack).as_str() {
             "lunatic:roukanken" => &["Hold and let go: dash", "Youmu: click for a weak arc of danmaku, or to parry with Two Swords"],
             "lunatic:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
+            "thkaguyamod:third_eye" => &["Use: an orb of danmaku", "Where it strikes, a scan shows enemies and chests within 24 blocks and ores within 16, through walls, for 10 seconds"],
             suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],
             sakuya::KNIVES => &["Hold use and let go: throw a knife that flies where you look", "Attack: throw four in a spread"],
             tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],
@@ -1643,6 +1646,18 @@ impl mod_api::IPayloadHandler for EyeWearers {
     }
 }
 
+/// Where an orb of the 3rd Eye struck, and the enemies about there.
+struct EyeScan;
+
+impl mod_api::IPayloadHandler for EyeScan {
+    fn handle(&self, bytes: mod_api::PayloadBytes, context: &mut dyn mod_api::IPayloadContext) -> Result<(), mod_api::PayloadHandleError> {
+        if context.client_host().is_ok() {
+            scan::receive(&bytes.0);
+        }
+        Ok(())
+    }
+}
+
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
     fn register_render_pipelines(
@@ -1681,6 +1696,7 @@ impl Hooks for Mod {
             .registrar("1")
             .optional()
             .play_to_client(mod_api::PayloadId(eye::WEARERS_PAYLOAD.into()), Some(std::sync::Arc::new(EyeWearers)))
+            .play_to_client(mod_api::PayloadId(scan::PAYLOAD.into()), Some(std::sync::Arc::new(EyeScan)))
             .play_to_client(mod_api::PayloadId(seija::PAYLOAD.into()), Some(std::sync::Arc::new(TurnedOver)))
             .play_to_client(mod_api::PayloadId(nue::PAYLOAD.into()), Some(std::sync::Arc::new(FooledEyes)))
             .play_to_client(mod_api::PayloadId(props::PAYLOAD.into()), Some(std::sync::Arc::new(Props)))
@@ -1795,6 +1811,7 @@ impl Hooks for Mod {
         bugs::client_tick(host);
         dive::client_tick(host);
         seija::client_tick(host);
+        scan::client_tick(host);
         if let Ok(mut shots) = CLIENT.lock() {
             shots.retain(|_, s| s.step());
         }
@@ -1811,6 +1828,7 @@ impl Hooks for Mod {
         chen::client_clear();
         dive::client_clear();
         seija::client_clear();
+        scan::clear();
         if let Ok(mut shots) = CLIENT.lock() {
             shots.clear();
         }
@@ -1822,6 +1840,7 @@ impl Hooks for Mod {
         event: &mut SubmitCustomGeometryEvent<'_>,
     ) {
         props::draw(host, event.draw, event.view.partial_tick);
+        scan::draw(host, event.draw, event.view.partial_tick);
         let ghosts = props::ghosts(event.view.partial_tick);
         let Ok(shots) = CLIENT.lock() else { return };
         if shots.is_empty() && ghosts.is_empty() && !bugs::any() {
@@ -1899,6 +1918,7 @@ impl Hooks for Mod {
             wriggle::tick(host);
             chen::tick(host);
             ran::tick(host);
+            scan::tick(host);
             dive::tick(host);
             suwako::tick(host, &mut drawn);
             tenshi::tick(host, &mut drawn);
@@ -1995,6 +2015,7 @@ impl Hooks for Mod {
         wriggle::forget();
         chen::forget();
         ran::forget();
+        scan::forget();
         dive::forget();
         suwako::forget();
         tenshi::forget();

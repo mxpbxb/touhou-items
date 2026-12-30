@@ -526,6 +526,11 @@ pub fn use_item(host: &mut dyn ServerHost, item: &str) -> Flow {
             crate::ran::great(host, &p);
             Flow::Cancel
         }
+        // One orb, and a scan where it strikes.
+        "third_eye" => {
+            crate::scan::shoot(host, &p, from, look);
+            Flow::Cancel
+        }
         // Rain off her umbrella.
         "kogasa_parasol" => {
             if !cooled(p.uuid, "kogasa", Duration::from_millis(900)) {
