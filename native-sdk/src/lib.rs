@@ -557,6 +557,7 @@ impl Server {
         let mut w = World::new(host, dimension, shots, self.next_id);
         sakuya::guide(&*w.host, &mut w.shots, dimension);
         ran::guide(&*w.host, dimension, &mut w.shots, &bodies);
+        iku::watch(&w.shots);
 
         let halts = sakuya::halts(dimension, &players);
         let mut hung = std::mem::take(&mut self.hung);
@@ -1369,7 +1370,7 @@ impl ItemPart for TouhouItem {
             suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],
             sakuya::KNIVES => &["Hold use and let go: throw a knife that flies where you look", "Attack: throw four in a spread"],
             tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],
-            iku::RIBBON => &["Attack: lash out; its end stings most, and the third lash hardest", "Use: wind, and a gust that lifts you"],
+            iku::RIBBON => &["Attack: lash out; its end stings most, and the third lash hardest", "Use: wind that bursts where it lands and throws enemies up, and a gust that lifts you"],
             ran::CARD => &["Attack: four shikigami that seek what is before you", "Use: a great one that bursts where it strikes; use again and it bursts at once", "Sneak and use: it flies straight where you look", "They keep after what you last looked at, and find a way round walls"],
             murasa::ANCHOR => &["Attack: throw it, or call it back", "Use: it pulls you to it, faster in water and to walls"],
             yuyuko::FAN => {

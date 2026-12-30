@@ -1,6 +1,6 @@
 //! Iku's Ribbon, a whip: the attack key lashes it out, one way, then the other, then over her head;
-//! it goes far, through all it meets, and stings most with its end. The use key sends wind, and a
-//! gust of it lifts her. And her spells: lightning, readied and then charged for as long as she
+//! it goes far, through all it meets, and stings most with its end. The use key sends wind that
+//! bursts where it lands as a Breeze's does, throwing enemies up and away, and a gust of it lifts her. And her spells: lightning, readied and then charged for as long as she
 //! sneaks, and rain.
 
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use crate::items::{color, cooled, sound};
 use crate::props::{Drawn, Thing, puff};
 use crate::sdk::{Caster, SpellHost};
 use crate::seiga::{has_tag, hunger, pay_levels, pe_boost};
-use crate::shot::{form, shot_full};
+use crate::shot::{Shot, form, shot_full};
 use crate::vec::{V3, angle, v3};
 
 pub const RIBBON: &str = "lunatic:iku_ribbon";
@@ -30,6 +30,10 @@ const CRACK: f32 = 1.35;
 const LASH_LEVELS: f32 = 0.02;
 const WIND_LEVELS: f32 = 0.05;
 const WIND_DAMAGE: f32 = 3.0;
+const WIND_TICKS: i32 = 35;
+/// A burst reaches as far as a Breeze's; at its middle it throws this hard, away and up.
+const BURST: f64 = 3.0;
+const THROWS: (f64, f64) = (0.8, 0.95);
 /// Lashes closer together than this follow on each other.
 const ROW: u64 = 30;
 
@@ -58,6 +62,16 @@ struct Lash {
     hit: Vec<u32>,
 }
 
+/// A gust that flies: whose, of which use, and where it was last.
+struct Gust {
+    owner: u32,
+    of: u64,
+    dimension: String,
+    at: V3,
+    seen: u64,
+    spent: bool,
+}
+
 #[derive(Default)]
 struct State {
     now: u64,
@@ -66,6 +80,9 @@ struct State {
     /// Ticks each has charged.
     charge: HashMap<u128, u32>,
     rain: u64,
+    gusts: HashMap<u32, Gust>,
+    /// Whom each use has thrown, until when it is remembered: five gusts throw once.
+    thrown: HashMap<(u64, u32), u64>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
@@ -162,10 +179,15 @@ pub fn wind(host: &mut dyn ServerHost, p: &Caster) {
     }
     let look = angle(p.yaw, p.pitch);
     let from = eye(p) + look * 0.8;
-    crate::fire_now(&p.dimension, p.entity_id as u32, |f| {
-        let d = shot_full(form::WIND, color::AQUA, 0.9, WIND_DAMAGE, 0, 35, 0);
+    let me = p.entity_id as u32;
+    let ids = crate::fire_now(&p.dimension, me, |f| {
+        let d = shot_full(form::WIND, color::AQUA, 0.9, WIND_DAMAGE, 0, WIND_TICKS, 0);
         f.wide(from, look, 0.0, 9999, 1.0, 1.5, 0.03, V3::ZERO, d, 5, 44.0, 0.3, 0.0);
     });
+    if let Ok(mut s) = STATE.lock() {
+        let now = s.now;
+        s.gusts.extend(ids.into_iter().map(|id| (id, Gust { owner: me, of: now, dimension: p.dimension.clone(), at: from, seen: now, spent: false })));
+    }
     if let Some(e) = host.entity(p.entity_id as u32) {
         let _ = e.reset_fall_distance(host);
         // Less than a wind charge at her feet.
@@ -173,6 +195,67 @@ pub fn wind(host: &mut dyn ServerHost, p: &Caster) {
     }
     puff(host, &p.dimension, "minecraft:gust", V3::from_array(p.position) + v3(0.0, 0.2, 0.0), 0.3, 0.0, 2);
     sound(host, p, "minecraft:entity.breeze.wind_burst", 1.3);
+}
+
+/// Before the shots of a level move: where her gusts are.
+pub fn watch(shots: &[Shot]) {
+    let Ok(mut s) = STATE.lock() else { return };
+    if s.gusts.is_empty() {
+        return;
+    }
+    let now = s.now;
+    for shot in shots {
+        if let Some(g) = s.gusts.get_mut(&shot.id) {
+            g.at = shot.pos;
+            g.seen = now;
+            // Blown out in the air, it bursts on nothing.
+            g.spent = shot.count + 1 >= WIND_TICKS;
+        }
+    }
+}
+
+/// How a burst at `at` throws whose middle is `body`: nothing past its reach, weaker further off.
+fn thrown(at: V3, body: V3) -> Option<V3> {
+    let off = body - at;
+    let far = off.length();
+    if far > BURST {
+        return None;
+    }
+    let strong = 1.0 - far / (2.0 * BURST);
+    let flat = v3(off.x, 0.0, off.z);
+    let away = if flat.length() > 1e-6 { flat.normalize() } else { V3::ZERO };
+    Some(away * (THROWS.0 * strong) + v3(0.0, THROWS.1 * strong, 0.0))
+}
+
+/// The gusts that landed since the last tick burst.
+fn burst(host: &mut dyn ServerHost) {
+    let landed: Vec<Gust> = {
+        let Ok(mut s) = STATE.lock() else { return };
+        let now = s.now;
+        s.thrown.retain(|_, until| now < *until);
+        s.gusts.extract_if(|_, g| now > g.seen + 2).map(|(_, g)| g).filter(|g| !g.spent).collect()
+    };
+    for g in landed {
+        for (id, kind, b) in crate::bodies(host, &g.dimension) {
+            let body = crate::middle(b);
+            if id == g.owner || kind.starts_with("alice_dolls:") || crate::passive(&kind) {
+                continue;
+            }
+            let Some(way) = thrown(g.at, body) else { continue };
+            if crate::suwako::stopped(host, &g.dimension, g.at, body).is_some() {
+                continue;
+            }
+            let first = STATE.lock().is_ok_and(|mut s| {
+                let until = s.now + 60;
+                s.thrown.insert((g.of, id), until).is_none()
+            });
+            if first {
+                host.push_mob(&g.dimension, id, way.array());
+            }
+        }
+        puff(host, &g.dimension, "minecraft:gust", g.at, 0.4, 0.0, 2);
+        crate::suwako::noise(host, &g.dimension, g.at, "minecraft:entity.breeze.wind_burst", 0.7, 1.0);
+    }
 }
 
 /// What `steps` of charge make of a bolt: its damage and its reach.
@@ -279,6 +362,7 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
     }) else {
         return;
     };
+    burst(host);
     let mut kept = HashMap::new();
     let mut charged = HashMap::new();
     for p in host.casters() {
@@ -342,6 +426,16 @@ mod tests {
         assert!(end(Way::Over, 1, 0.0, 0.0).0.y > 0.0 && end(Way::Over, LASTS, 0.0, 0.0).0.y < 0.0);
         assert!((0..=LASTS).all(|a| end(Way::Over, a, 0.0, 0.0).0.length() < 7.0));
         assert!(end(Way::Right, 4, 0.0, 0.0).0.length() > 5.9);
+    }
+
+    #[test]
+    fn a_burst_throws_up_and_away() {
+        let near = thrown(V3::ZERO, v3(0.5, 0.5, 0.0)).unwrap();
+        let far = thrown(V3::ZERO, v3(2.5, 0.5, 0.0)).unwrap();
+        assert!(near.x > 0.5 && near.y > 0.7 && near.z == 0.0);
+        assert!(far.x > 0.0 && far.x < near.x && far.y < near.y);
+        assert!(thrown(V3::ZERO, v3(0.0, 1.0, 0.0)).unwrap().y > 0.7);
+        assert_eq!(thrown(V3::ZERO, v3(3.1, 0.0, 0.0)), None);
     }
 
     #[test]
