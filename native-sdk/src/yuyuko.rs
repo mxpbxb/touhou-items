@@ -2,7 +2,7 @@
 //!
 //! The fan throws ghostly butterflies. Used while sneaking it takes a lot of experience (VEXP first,
 //! at double) and holds it as petals; each throw spends one for more and stronger butterflies, and
-//! by her tree they are far stronger still.
+//! by her tree they are far stronger still. Petals not thrown fade, some every half minute.
 //!
 //! The tree (Lunatic's Magic page asks for it with [`TREE_TAG`]) stands a while where she calls it.
 //! While she is near it, all her danmaku hits harder. It is only drawn (`props`): no block is placed.
@@ -27,6 +27,9 @@ const PETALS: &str = "yuyuko_petals";
 const CHARGE_LEVELS: i32 = 5;
 const CHARGE: i32 = 10;
 pub const HOLDS: i32 = 50;
+/// Petals a carried fan loses, and how often.
+const FADES: i32 = 10;
+const FADE_EVERY: u64 = 30 * 20;
 /// Experience a throw costs, in levels.
 const LEVELS: f32 = 0.05;
 
@@ -50,6 +53,8 @@ struct State {
     now: u64,
     trees: HashMap<u128, Tree>,
     ready: HashMap<u128, u64>,
+    /// When the petals each carries fade next.
+    fade: HashMap<u128, u64>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
@@ -207,6 +212,42 @@ fn near(at: V3, pos: V3) -> bool {
     (pos.x - foot.x).hypot(pos.z - foot.z) <= REACH && (pos.y - foot.y).abs() <= REACH
 }
 
+/// What is left of `n` petals once some fade.
+fn faded(n: i32) -> i32 {
+    (n - FADES).max(0)
+}
+
+/// Petals carried fade: the first time half a minute after there are any.
+fn fade(host: &mut dyn ServerHost, p: &Caster, now: u64) {
+    let fans: Vec<(ItemPlace, ItemStack, i32)> = (0..36)
+        .chain([-106])
+        .filter_map(|slot| {
+            let place = ItemPlace::PlayerSlot { player: p.uuid, slot };
+            let stack = place.stack(host)?;
+            let n = petals(&stack);
+            (n > 0).then_some((place, stack, n))
+        })
+        .collect();
+    {
+        let Ok(mut s) = STATE.lock() else { return };
+        if fans.is_empty() {
+            s.fade.remove(&p.uuid);
+            return;
+        }
+        let next = s.fade.entry(p.uuid).or_insert(now + FADE_EVERY);
+        if now < *next {
+            return;
+        }
+        *next = now + FADE_EVERY;
+    }
+    for (place, stack, n) in fans {
+        let left = faded(n);
+        if set_petals(host, place, &stack, left) {
+            host.action_bar(p.uuid, Text::literal(format!("{} petals faded: {left} left", n - left)));
+        }
+    }
+}
+
 /// Each server tick.
 pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
     let now = {
@@ -222,6 +263,14 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
                 let _ = e.remove_tag(host, TREE_TAG);
             }
             call_tree(host, p, now);
+        }
+    }
+    if now % 20 == 0 {
+        if let Ok(mut s) = STATE.lock() {
+            s.fade.retain(|id, _| casters.iter().any(|p| p.uuid == *id));
+        }
+        for p in &casters {
+            fade(host, p, now);
         }
     }
     let mut by = HashSet::new();
@@ -274,6 +323,16 @@ mod tests {
         assert!(all(shape(true, false)) > 2.0 * all(shape(false, false)));
         assert!(all(shape(true, true)) > 2.0 * all(shape(true, false)));
         assert_eq!(shape(false, true), shape(false, false));
+    }
+
+    #[test]
+    fn a_full_fan_is_empty_in_two_and_a_half_minutes() {
+        let mut n = HOLDS;
+        for left in [40, 30, 20, 10, 0, 0] {
+            n = faded(n);
+            assert_eq!(n, left);
+        }
+        assert_eq!(faded(7), 0);
     }
 
     #[test]
