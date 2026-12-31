@@ -98,7 +98,8 @@ golden one recoloured) and ants are Alex's Mobs', and her gammaroach Alex's Cave
 Parasol is Yuuka's, in blue, and Ran's Shikigami Card is Touhou Little Maid's red fox scroll
 (CC BY-NC-SA 4.0). Suwako's Iron Ring is Twilight Forest's, and the stone frog of her spell is
 Quark's, recoloured (CC BY-NC-SA 3.0). Iku's Ribbon is Botania's (Botania License), and her
-lightning's sound is Vault Hunters' (all rights reserved, used with permission).
+lightning's sound is Vault Hunters' (all rights reserved, used with permission). The Upgraded Kappa Wrench's
+turrets are Mekanism Turrets' (x3r), recoloured, under the GNU LGPL v3.
 
 The native mod (`native/`) is built by the Horizon launcher (`native-build`), pinned to one Horizon
 revision.

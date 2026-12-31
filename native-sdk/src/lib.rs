@@ -30,6 +30,7 @@ mod props;
 mod yuyuko;
 mod moved;
 mod way;
+mod turret;
 mod wrench;
 pub mod sakuya;
 mod foreign;
@@ -1739,7 +1740,7 @@ impl Hooks for Mod {
     }
 
     fn standalone_models(&self, _: &RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
-        event.models.extend(props::MODELS.map(str::to_owned));
+        event.models.extend(props::models().map(str::to_owned));
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut mod_api::ModelBakingCompletedEvent) {
@@ -2008,6 +2009,7 @@ impl Hooks for Mod {
             murasa::tick(host, &mut drawn);
             yuyuko::tick(host, &mut drawn);
             wrench::tick(host, &mut drawn);
+            turret::tick(host, &mut drawn);
             youmu::tick(host, &mut drawn);
             yoshika::tick(host);
             wriggle::tick(host);
@@ -2117,6 +2119,7 @@ impl Hooks for Mod {
         murasa::forget();
         yuyuko::forget();
         wrench::forget();
+        turret::forget();
         youmu::forget();
         yoshika::forget();
         wriggle::forget();
