@@ -61,6 +61,7 @@ mod wriggle;
 mod chen;
 pub mod dive;
 mod iku;
+mod joon;
 mod suwako;
 mod tenshi;
 mod ran;
@@ -1989,6 +1990,7 @@ impl Hooks for Mod {
         seiga::tick(host);
         cirno::tick(host);
         signature::tick(host);
+        joon::tick(host);
         if matches!(event.phase, mod_api::ServerTickPhase::ServerTickEnd { world_running: true }) {
             junko::tick(host);
             seija::tick(host);
@@ -2121,6 +2123,7 @@ impl Hooks for Mod {
         suwako::forget();
         tenshi::forget();
         iku::forget();
+        joon::forget();
         props::forget();
         torch::clear();
     }
