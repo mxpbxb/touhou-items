@@ -62,6 +62,7 @@ mod chen;
 pub mod dive;
 mod iku;
 mod joon;
+mod charge;
 mod suwako;
 mod tenshi;
 mod ran;
@@ -1455,6 +1456,11 @@ impl ItemPart for TouhouItem {
         if endure::spent(host, event.stack) {
             return Some(InteractionResult::Fail);
         }
+        if let Some(p) = host.acting_caster()
+            && charge::waits(host, &p, event.hand, &item)
+        {
+            return Some(InteractionResult::Consume);
+        }
         let paid = gun::paid();
         let used = youmu::used(host, event.hand, &item, event.stack);
         if used || script_of(&item).is_none() {
@@ -1990,7 +1996,6 @@ impl Hooks for Mod {
         seiga::tick(host);
         cirno::tick(host);
         signature::tick(host);
-        joon::tick(host);
         if matches!(event.phase, mod_api::ServerTickPhase::ServerTickEnd { world_running: true }) {
             junko::tick(host);
             seija::tick(host);
@@ -2016,6 +2021,8 @@ impl Hooks for Mod {
             suwako::tick(host, &mut drawn);
             tenshi::tick(host, &mut drawn);
             iku::tick(host, &mut drawn);
+            joon::tick(host);
+            charge::tick(host);
             props::tell(host, &drawn);
         }
         study::tick(host);
@@ -2124,6 +2131,7 @@ impl Hooks for Mod {
         tenshi::forget();
         iku::forget();
         joon::forget();
+        charge::forget();
         props::forget();
         torch::clear();
     }
