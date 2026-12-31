@@ -35,6 +35,7 @@ pub mod sakuya;
 mod foreign;
 mod junko;
 mod pearl;
+mod momiji;
 mod items;
 mod pattern;
 mod rt;
@@ -1549,8 +1550,9 @@ impl ItemPart for TouhouItem {
         let lines: &[&str] = match moved::id(host, event.stack).as_str() {
             "lunatic:roukanken" => &["Use and let go at once: a weak arc of danmaku", "Hold and let go: dash, for a quarter level (VEXP first, at double) and 3 food points, saturation first", "Two Swords: use to parry, with no danmaku; your phantom half comes only while you hold this"],
             "lunatic:kogasa_parasol" => &["Use: a fan of danmaku", "Kogasa's surprise attacks do 25% more with it"],
-            "thkaguyamod:third_eye" => &["Use: an orb of danmaku", "Where it strikes, a scan shows enemies and chests within 24 blocks and ores within 16, through walls, for 10 seconds"],
+            "lunatic:third_eye" => &["Use: an orb of danmaku", "Where it strikes, a scan shows enemies and chests within 24 blocks and ores within 16, through walls, for 10 seconds"],
             gun::GUN => &["Use: fire, and hold to charge with an awake heart", "Hold attack: look through its scope; scoped shots hit a tenth harder and fly further"],
+            momiji::SCIMITAR => &["Use: a tall slice of wind; with a shield in your other hand, raises that instead"],
             suwako::RING => &["Attack: throw it; it comes back by itself", "Use: a ring of danmaku"],
             sakuya::KNIVES => &["Hold use and let go: throw a knife that flies where you look, 7 damage, or 8 after a second", "Attack: throw four in a spread"],
             tenshi::DRILL => &["Hold use: drill what is before you", "Use on the ground: throw it down, and danmaku bursts out"],

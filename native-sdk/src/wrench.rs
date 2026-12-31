@@ -17,6 +17,7 @@ use crate::seiga::has_tag;
 use crate::shot::{form, shot_full};
 use crate::vec::{V3, angle, v3};
 
+const ITEM: &str = "kappa_tech:upgraded_kappa_wrench";
 const FIRE_TAG: &str = "thkaguyamod.wrench_fire";
 const RECALL_TAG: &str = "thkaguyamod.wrench_recall";
 /// Gensokyo Flight's: an FE heart (Nitori's) pays a quarter less FE, and half that again in flight.
@@ -262,6 +263,14 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
         std::mem::take(&mut s.hits)
     };
     for p in &casters {
+        let asked = has_tag(host, p.entity_id as u32, FIRE_TAG);
+        let there = [Hand::Main, Hand::Off]
+            .into_iter()
+            .any(|hand| (ItemPlace::PlayerHand { player: p.uuid, hand }).stack(host).is_some_and(|s| s.item().id(host) == ITEM));
+        if !there {
+            crate::charge::drop_ask(p.uuid, "wrench");
+        }
+        let fires = there && crate::charge::lets_go(host, p, "wrench", asked);
         for tag in [FIRE_TAG, RECALL_TAG] {
             if !has_tag(host, p.entity_id as u32, tag) {
                 continue;
@@ -270,13 +279,17 @@ pub fn tick(host: &mut dyn ServerHost, drawn: &mut Vec<(String, Drawn)>) {
                 let _ = e.remove_tag(host, tag);
             }
             if tag == FIRE_TAG {
-                fire(host, p);
-            } else if STATE.lock().is_ok_and(|mut s| {
+                continue;
+            }
+            if STATE.lock().is_ok_and(|mut s| {
                 let now = s.now;
                 s.out.remove(&p.uuid).is_some() && s.gone.insert(p.uuid, now).is_none()
             }) {
                 sound(host, p, "minecraft:block.beacon.deactivate", 1.4);
             }
+        }
+        if fires {
+            fire(host, p);
         }
     }
     for (owner, victim) in hits {
