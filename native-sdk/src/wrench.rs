@@ -1,6 +1,6 @@
 //! Nitori's Upgraded Kappa Wrench (Kappa Tech's item, which asks with tags on her): danmaku paid in
 //! FE, from the wrench first and then from whatever else she carries. What a shot hits is ringed by
-//! three cells, called for VEXP, whose lasers each run on a Kappa Cell in her inventory: every tier
+//! three cells, called for VEXP and a little FE, whose lasers each run on a Kappa Cell in her inventory: every tier
 //! drains alike, and the better ones hit harder. They go when no cell has power left, or when called
 //! back. They keep to what was hit: with it gone they wait there a moment for the next, then leave.
 //! Its other fire is [`crate::turret`]'s.
@@ -35,6 +35,8 @@ const SHOT_DAMAGE: f32 = 5.0;
 const WAIT: Duration = Duration::from_millis(350);
 /// VEXP the three cells cost, in tenths.
 const CALL_TENTHS: u32 = 30;
+/// And the FE, paid as a shot is.
+const CALL_FE: u32 = 10_000;
 const CELLS: usize = 3;
 /// One laser: its FE, whatever the cell; ticks between a cell's lasers, the three taking turns.
 const LASER_FE: u32 = 40_000;
@@ -144,15 +146,21 @@ fn say(host: &mut dyn ServerHost, p: &Caster, text: &str) {
     }
 }
 
+/// Where a shot's FE may come from, in turn: her hands, then the rest of what she carries.
+fn purses(player: u128) -> impl Iterator<Item = ItemPlace> {
+    [Hand::Main, Hand::Off]
+        .into_iter()
+        .map(move |hand| ItemPlace::PlayerHand { player, hand })
+        .chain(SLOTS.map(move |slot| ItemPlace::PlayerSlot { player, slot }))
+}
+
 /// Takes a shot's FE: from the wrench, or else from anything she carries.
 pub fn pay_shot(host: &mut dyn ServerHost, p: &Caster) -> bool {
     if p.game_mode == 1 || p.free {
         return true;
     }
     let cost = cost_of(host, p, SHOT_FE);
-    let paid = take(host, &ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Main }, cost)
-        || take(host, &ItemPlace::PlayerHand { player: p.uuid, hand: Hand::Off }, cost)
-        || SLOTS.into_iter().any(|slot| take(host, &ItemPlace::PlayerSlot { player: p.uuid, slot }, cost));
+    let paid = purses(p.uuid).any(|place| take(host, &place, cost));
     if !paid {
         say(host, p, "Out of FE: charge the wrench, or carry a charged Kappa Cell");
     }
@@ -240,9 +248,18 @@ fn call(host: &mut dyn ServerHost, p: &Caster, victim: u32) {
         say(host, p, "The summoned cells need a charged Kappa Cell in your inventory");
         return;
     }
-    if p.game_mode != 1 && !p.free && !crate::vexp::take_tenths(host, p.uuid, CALL_TENTHS) {
-        say(host, p, "Summoning the cells takes 3 VEXP");
-        return;
+    if p.game_mode != 1 && !p.free {
+        let fe = cost_of(host, p, CALL_FE);
+        // Found before the VEXP goes, and taken after: a call that fails costs nothing.
+        let Some(purse) = purses(p.uuid).find(|place| holds(host, place, fe)) else {
+            say(host, p, "Summoning the cells takes 10,000 FE");
+            return;
+        };
+        if !crate::vexp::take_tenths(host, p.uuid, CALL_TENTHS) {
+            say(host, p, "Summoning the cells takes 3 VEXP");
+            return;
+        }
+        take(host, &purse, fe);
     }
     if let Ok(mut s) = STATE.lock() {
         s.out.insert(p.uuid, Machines {
@@ -437,6 +454,15 @@ mod tests {
         assert_eq!(price(40_000, false, true), 40_000);
         assert_eq!(price(40_000, true, false), 30_000);
         assert_eq!(price(40_000, true, true), 25_000);
+    }
+
+    #[test]
+    fn calling_them_is_a_little() {
+        assert!(SHOT_FE < CALL_FE && CALL_FE < LASER_FE);
+        assert_eq!(price(CALL_FE, true, false), 7_500);
+        // The wrench in hand pays before the cells do.
+        assert!(matches!(purses(7).next(), Some(ItemPlace::PlayerHand { hand: Hand::Main, .. })));
+        assert_eq!(purses(7).count(), 38);
     }
 
     #[test]
